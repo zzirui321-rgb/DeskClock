@@ -37,7 +37,8 @@ small{font-size:.86em;font-variant-numeric:tabular-nums;font-weight:400;color:#d
 .clock{position:absolute;top:24%;left:68%;transform:translate(-50%,-50%);text-align:center;color:#1a2834;font-variant-numeric:tabular-nums;transition:color .6s,opacity .26s;text-shadow:0 1px 18px #ffffff4a}
 time{font:300 clamp(72px,7.7vw,148px)/1.15 "Segoe UI Light","Segoe UI",system-ui,sans-serif;letter-spacing:-.045em}
 #date{font-size:clamp(18px,1.6vw,30px);margin-top:.23em;opacity:.8;letter-spacing:.04em;white-space:nowrap}
-.links a:hover,#watch:hover,#theme:hover,.control a:hover,#closeFilm:hover{color:var(--glow)}
+.spec a{min-height:0}
+.spec a:hover,.links a:hover,#watch:hover,#theme:hover,.control a:hover,#closeFilm:hover{color:var(--glow)}
 #theme{font-size:15px}
 #theme .sun,.dark #theme .moon{display:none}
 .dark #theme .sun{display:block}
