@@ -119,7 +119,7 @@ bool getJson(HINTERNET session,const wchar_t* server,const wchar_t* path,Respons
     return used!=0;
 }
 bool fetch(int& temp,int& code) {
-    Internet session{WinHttpOpen(L"DeskClock/1.0",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
+    Internet session{WinHttpOpen(L"DeskClock/1.0.1",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
     if (!session.h) return false;
     WinHttpSetTimeouts(session.h,5000,5000,6000,6000);
     Response body;
@@ -317,13 +317,13 @@ bool rasterize(const SYSTEMTIME& t) {
     if (FAILED(target->CreateSolidColorBrush(D2D1::ColorF(1,1,1),&brush)) ||
         FAILED(format(48,DWRITE_FONT_WEIGHT_SEMI_LIGHT,&large)) ||
         (seconds && FAILED(format(26.4f,DWRITE_FONT_WEIGHT_NORMAL,&secondsFormat))) ||
-        FAILED(format(16,DWRITE_FONT_WEIGHT_NORMAL,&dateFormat))) return false;
+        FAILED(format(moving ? 12.f : 16.f,DWRITE_FONT_WEIGHT_NORMAL,&dateFormat))) return false;
     wchar_t hour[4], minute[4], second[4], date[96], title[144];
     swprintf_s(hour,L"%02u",t.wHour); swprintf_s(minute,L"%02u",t.wMinute);
     swprintf_s(second,L"%02u",t.wSecond);
     bool showWeather=weatherOn && weatherCode>=0 && !moving && !deadline && !flash;
     wchar_t degrees[12]{}, detail[32]{};
-    if (moving) wcscpy_s(date,tr(L"拖动位置 · 滚轮缩放 · 松手锁定",L"Drag to move · Scroll to resize · Release to lock"));
+    if (moving) wcscpy_s(date,tr(L"拖动 · 滚轮缩放 · 松手锁定",L"Drag · Scroll to resize"));
     else if (deadline || flash) swprintf_s(date,L"%s %02d:%02d",timerName(mode),remaining/60,remaining%60);
     else if (chinese()) swprintf_s(date,L"%u月%u日  周%c",t.wMonth,t.wDay,L"日一二三四五六"[t.wDayOfWeek]);
     else GetDateFormatEx(L"en-US",0,&t,L"ddd, MMM d",date,_countof(date),nullptr);
@@ -334,12 +334,12 @@ bool rasterize(const SYSTEMTIME& t) {
     swprintf_s(title,L"%s:%s%s%s  %s%s",hour,minute,seconds?L":":L"",seconds?second:L"",date,detail);
     Run hours,mins,secs,calendar,temperatureRun;
     if (!hours.make(hour,large.Get(),-.95f) || !mins.make(minute,large.Get(),-.95f) ||
-        !calendar.make(date,dateFormat.Get(),.4f) ||
+        !calendar.make(date,dateFormat.Get(),moving ? 0.f : .4f) ||
         (seconds && !secs.make(second,secondsFormat.Get(),-.3f)) ||
         (showWeather && !temperatureRun.make(degrees,dateFormat.Get(),.15f))) return false;
     float row=calendar.width+(showWeather ? 44+temperatureRun.width : 0);
     int oldWidth=canvasWidth();
-    captionWidth=int(std::ceil(row))+32;
+    if (!moving) captionWidth=int(std::ceil(row))+32;
     if (canvasWidth()!=oldWidth) PostMessageW(clockWindow,resizeMsg,0,0);
     target->BeginDraw();
     target->Clear(D2D1::ColorF(0,0,0,0));
@@ -355,7 +355,7 @@ bool rasterize(const SYSTEMTIME& t) {
     draw(mins,x+12,9);
     if (seconds) draw(secs,x+19+mins.width,32.4f);
     x=(canvasWidth()-row)/2;
-    draw(calendar,x,71);
+    draw(calendar,x,moving ? 70.f : 71.f);
     if (showWeather) {
         x+=calendar.width;
         brush->SetOpacity(.42f);
@@ -473,6 +473,29 @@ void detectTheme(const RECT& r,ULONGLONG now) {
     theme.aim(dark ? 1.f : 0.f,now);
 }
 
+void keepOnTop(const RECT& clock) {
+    if (!IsWindowVisible(clockWindow)) return;
+    if (GetWindowLongPtrW(clockWindow,GWL_EXSTYLE)&WS_EX_TOPMOST) {
+        // Transparent layered windows are skipped by WindowFromPoint.
+        HWND above=clockWindow;
+        for (;;) {
+            above=GetWindow(above,GW_HWNDPREV);
+            if (!above) return;
+            RECT r, overlap;
+            if (!IsWindowVisible(above) || IsIconic(above) || GetWindow(above,GW_OWNER)==clockWindow ||
+                !GetWindowRect(above,&r) || !IntersectRect(&overlap,&r,&clock)) continue;
+            wchar_t name[40]{};
+            GetClassNameW(above,name,_countof(name));
+            if (!wcscmp(name,L"#32768") || !wcscmp(name,L"tooltips_class32")) continue;
+            DWORD cloaked=0;
+            DwmGetWindowAttribute(above,DWMWA_CLOAKED,&cloaked,sizeof(cloaked));
+            if (!cloaked) break;
+        }
+    }
+    SetWindowPos(clockWindow,HWND_TOPMOST,0,0,0,0,
+        SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+}
+
 void tick(bool force=false) {
     if (!placed) return;
     ULONGLONG now=GetTickCount64();
@@ -481,6 +504,7 @@ void tick(bool force=false) {
     hovered=avoid && !moving && PtInRect(&r,p);
     if (now-lastFullscreen>=600 || force) {
         hidden=manualHide || (autoHide && fullscreen());
+        if (!hidden && !scaling) keepOnTop(r);
         lastFullscreen=now;
     }
     opacity.aim(hidden ? 0.f : hovered ? std::min(levels[level],.18f) : levels[level],now);
@@ -507,26 +531,37 @@ void tick(bool force=false) {
     if ((force || key!=stamp) && rasterize(t)) { stamp=key; present(now); }
 }
 
+// The glow margin can extend past the screen. The visible move frame cannot.
+LONG inset(float dip) { return LONG(std::lround(dip*scale*dpi/96)); }
+void fitToScreen(RECT& r) {
+    MONITORINFO info{sizeof(info)};
+    if (!GetMonitorInfoW(MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST),&info)) return;
+    RECT limit=info.rcMonitor;
+    InflateRect(&limit,inset(11),inset(10));
+    LONG x=clamp(r.left,limit.left,std::max(limit.left,limit.right-(r.right-r.left)));
+    LONG y=clamp(r.top,limit.top,std::max(limit.top,limit.bottom-(r.bottom-r.top)));
+    OffsetRect(&r,x-r.left,y-r.top);
+}
+
 void place(POINT pos,bool keepCenter=false) {
     const POINT requested=pos;
     placed=false;
     minuteFade=0;
-    MONITORINFO monitor{sizeof(monitor)};
-    GetMonitorInfoW(MonitorFromPoint(pos,MONITOR_DEFAULTTONEAREST),&monitor);
-    RECT work=monitor.rcWork;
     UINT dpiAtLayout=dpi;
     int w=int(std::ceil(canvasWidth()*scale*dpi/96)), h=int(std::ceil(106*scale*dpi/96));
     if (!frame.resize(w,h) || !sample.resize(w,h)) return;
     if (!keepCenter) {
-        pos.x=clamp(pos.x,work.left,std::max(work.left,work.right-w));
-        pos.y=clamp(pos.y,work.top,std::max(work.top,work.bottom-h));
+        RECT r{pos.x,pos.y,pos.x+w,pos.y+h};
+        fitToScreen(r);
+        pos={r.left,r.top};
     }
     size_t n=size_t(w)*h;
-    float corner=16.f*dpi/96.f;
+    float corner=11.f*scale*dpi/96.f;
+    float padX=float(inset(11)), padY=float(inset(10));
     glyph.resize(n); halo.resize(n); panelFill.resize(n); panelEdge.resize(n);
     for (int y=0;y<h;++y) for (int x=0;x<w;++x) {
-        float dx=std::abs(x+.5f-w*.5f)-w*.5f+corner+1;
-        float dy=std::abs(y+.5f-h*.5f)-h*.5f+corner+1;
+        float dx=std::abs(x+.5f-w*.5f)-w*.5f+corner+padX;
+        float dy=std::abs(y+.5f-h*.5f)-h*.5f+corner+padY;
         float distance=corner-std::hypot(std::max(dx,0.f),std::max(dy,0.f))-std::min(std::max(dx,dy),0.f);
         float fill=clamp(distance,0.f,1.f);
         panelFill[y*w+x]=BYTE(255*fill);
@@ -590,8 +625,8 @@ void switchScreen(HMONITOR screen,bool dropped=false) {
             pos={work.right-frame.w-MulDiv(16,dpi,96),work.top+MulDiv(48,dpi,96)};
         }
     }
-    pos.x=clamp(pos.x,info.rcWork.left,info.rcWork.right-1);
-    pos.y=clamp(pos.y,info.rcWork.top,info.rcWork.bottom-1);
+    pos.x=clamp(pos.x,info.rcMonitor.left-inset(11),info.rcMonitor.right-frame.w/2);
+    pos.y=clamp(pos.y,info.rcMonitor.top-inset(10),info.rcMonitor.bottom-frame.h/2);
     place(pos);
     rememberPosition();
 }
@@ -622,7 +657,7 @@ void stepScale(ULONGLONG now) {
     scale=scaleFrom+(percent/100.f-scaleFrom)*t*t*(3-2*t);
     if (t==1) scaling=0;
     LONG w=LONG(std::ceil(canvasWidth()*scale*dpi/96)), h=LONG(std::ceil(106*scale*dpi/96));
-    place({scaleCenter.x-w/2,scaleCenter.y-h/2},true);
+    place({scaleCenter.x-w/2,scaleCenter.y-h/2});
     if (!scaling) rememberPosition();
 }
 void setScale(int next) {
@@ -780,7 +815,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
         }
         tick(true); return 0;
     case resizeMsg:
-        // Temporary captions can be wider than the space remaining at the right edge.
+        // A weather update can arrive while the clock is unlocked.
         place(moving ? position() : layoutAnchor);
         return 0;
     case WM_MOUSEWHEEL:
@@ -819,6 +854,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_NCHITTEST: return moving ? HTCAPTION : HTTRANSPARENT;
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_ENTERSIZEMOVE: if (scaling) stepScale(scaling+160); return 0;
+    case WM_MOVING:
+        fitToScreen(*reinterpret_cast<RECT*>(lp));
+        return TRUE;
     case WM_EXITSIZEMOVE: {
         layoutAnchor=position();
         moveMode(false);
@@ -852,7 +890,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int) {
     dpi=GetDpiForSystem();
     POINT pos=home(); pos.x=LONG(setting(L"X",pos.x)); pos.y=LONG(setting(L"Y",pos.y));
     clockWindow=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_LAYERED|WS_EX_TRANSPARENT|
-        WS_EX_NOACTIVATE,wc.lpszClassName,L"DeskClock",WS_POPUP,pos.x,pos.y,1,1,nullptr,nullptr,instance,nullptr);
+        WS_EX_NOACTIVATE,wc.lpszClassName,L"DeskClock",WS_POPUP,pos.x,pos.y,inset(184),inset(106),nullptr,nullptr,instance,nullptr);
     if (!clockWindow) return 1;
     dpi=GetDpiForWindow(clockWindow);
     activeScreen=MonitorFromWindow(clockWindow,MONITOR_DEFAULTTONEAREST);

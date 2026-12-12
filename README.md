@@ -1,17 +1,19 @@
 <p align="center"><img src="assets/icon.png" width="72" alt=""></p>
 <h1 align="center">DeskClock</h1>
 <p align="center">A Windows clock you can click right through.</p>
-<p align="center"><b>v1.0</b>　·　Windows x64　·　246.5 KiB　·　MIT　·　<a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><b>v1.0.1</b>　·　Windows x64　·　248 KiB　·　MIT　·　<a href="README.zh-CN.md">简体中文</a></p>
 
-<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.0/DeskClock-v1.0-win-x64.zip"><b>Download for Windows x64</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.0">Release notes</a></p>
+<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.0.1/DeskClock-v1.0.1-win-x64.zip"><b>Download for Windows x64</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.0.1">Release notes</a></p>
 
 [![Play the 36-second DeskClock film. The clock floats above a mountain lake at sunrise.](assets/DeskClock-Cover.jpg)](https://zzirui321-rgb.github.io/DeskClock/?lang=en#film)
 
-<p align="center"><a href="https://zzirui321-rgb.github.io/DeskClock/?lang=en#film"><b>▶ Watch the film</b></a>　·　0:36　·　Music only　·　<a href="https://zzirui321-rgb.github.io/DeskClock/?lang=en">Visit the website</a></p>
+<p align="center"><a href="https://zzirui321-rgb.github.io/DeskClock/?lang=en#film"><b>▶ Watch the film</b></a>　·　0:36　·　v1.0 film · Music only　·　<a href="https://zzirui321-rgb.github.io/DeskClock/?lang=en">Visit the website</a></p>
+
+**New in v1.0.1**　A smaller move frame, precise placement at screen edges and automatic recovery when another window covers the clock. Your keyboard focus stays put.
 
 ## First minute
 
-Extract **DeskClock-v1.0-win-x64.zip** and run **DeskClock.exe**. The clock appears above your windows. You can click a browser tab or select text right through it. Look for the clock icon in the Windows notification area, including the hidden icons menu.
+Extract **DeskClock-v1.0.1-win-x64.zip** and run **DeskClock.exe**. The clock appears above your windows. You can click a browser tab or select text right through it. Look for the clock icon in the Windows notification area, including the hidden icons menu.
 
 **Weather is on by default** and uses IP-based location at first launch. To start offline, [disable weather before opening the app](PRIVACY.md#english).
 
@@ -32,14 +34,14 @@ A single click waits for your Windows double-click interval. The clock starts vi
 
 ## Measured on Windows 11
 
-| v1.0 x64 | Local measurement |
+| v1.0.1 x64 | Local measurement |
 |---|---:|
-| Standalone executable | 252,416 bytes |
-| Private commit | 12.64 MiB |
-| Working set, including shared pages | 41.52 MiB |
-| CPU time over 60 seconds | 0.125 s · 0.21% of one logical core |
+| Standalone executable | 253,952 bytes |
+| Private commit | 11.75 MiB |
+| Working set, including shared pages | 34.43 MiB |
+| CPU time over 60 seconds | 0.359 s · 0.60% of one logical core |
 
-One idle run on Windows 11 build 26200, with weather loaded, seconds off and no countdown. Memory values are end-of-run readings. CPU usage is process CPU time divided by elapsed time. Results vary with display scale, background activity and hardware.
+A 60-second sample of the running fix build on Windows 11 build 26200, with weather loaded, seconds off and no countdown. Memory values are end-of-run readings. CPU usage is process CPU time divided by elapsed time. Results vary with display scale, background activity and hardware.
 
 ## Build from source
 

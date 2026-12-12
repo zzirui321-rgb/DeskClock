@@ -1,17 +1,19 @@
 <p align="center"><img src="assets/icon.png" width="72" alt=""></p>
 <h1 align="center">DeskClock</h1>
 <p align="center">抬眼看时间，鼠标照常点到下面的窗口。</p>
-<p align="center"><b>v1.0</b>　·　Windows x64　·　246.5 KiB　·　MIT　·　<a href="README.md">English</a></p>
+<p align="center"><b>v1.0.1</b>　·　Windows x64　·　248 KiB　·　MIT　·　<a href="README.md">English</a></p>
 
-<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.0/DeskClock-v1.0-win-x64.zip"><b>下载 Windows x64 便携版</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.0">版本说明</a></p>
+<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.0.1/DeskClock-v1.0.1-win-x64.zip"><b>下载 Windows x64 便携版</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.0.1">版本说明</a></p>
 
 [![点击播放 DeskClock 宣传片，晨光中的山湖上方悬浮着桌面时钟](assets/DeskClock-Cover.jpg)](https://zzirui321-rgb.github.io/DeskClock/?lang=zh#film)
 
-<p align="center"><a href="https://zzirui321-rgb.github.io/DeskClock/?lang=zh#film"><b>▶ 观看宣传片</b></a>　·　36 秒　·　纯音乐版　·　<a href="https://zzirui321-rgb.github.io/DeskClock/?lang=zh">访问官网</a></p>
+<p align="center"><a href="https://zzirui321-rgb.github.io/DeskClock/?lang=zh#film"><b>▶ 观看宣传片</b></a>　·　36 秒　·　v1.0 纯音乐版　·　<a href="https://zzirui321-rgb.github.io/DeskClock/?lang=zh">访问官网</a></p>
+
+**v1.0.1**　移动提示更小，拖到屏幕边缘松手后不再回弹。时钟被盖住时会自动恢复置顶，不抢焦点。
 
 ## 第一分钟
 
-解压 **DeskClock-v1.0-win-x64.zip**，双击 **DeskClock.exe**。时钟默认置顶并锁定，即使它覆盖了网页标签或一段文字，你也可以直接点击或选中下面的内容。操作入口在任务栏右侧的时钟图标里，找不到时先展开隐藏图标。
+解压 **DeskClock-v1.0.1-win-x64.zip**，双击 **DeskClock.exe**。时钟默认置顶并锁定，即使它覆盖了网页标签或一段文字，你也可以直接点击或选中下面的内容。操作入口在任务栏右侧的时钟图标里，找不到时先展开隐藏图标。
 
 **天气默认开启**，首次启动会根据公网 IP 估算位置。想从第一次运行就离线使用，可以[提前关闭天气](PRIVACY.md#中文)。
 
@@ -32,14 +34,14 @@
 
 ## Windows 11 实测
 
-| v1.0 x64 | 本机数据 |
+| v1.0.1 x64 | 本机数据 |
 |---|---:|
-| 单个可执行文件 | 252,416 字节 |
-| 专用提交内存 | 12.64 MiB |
-| 工作集（含共享页面） | 41.52 MiB |
-| 60 秒累计 CPU 时间 | 0.125 秒 · 约占一个逻辑核心的 0.21% |
+| 单个可执行文件 | 253,952 字节 |
+| 专用提交内存 | 11.75 MiB |
+| 工作集（含共享页面） | 34.43 MiB |
+| 60 秒累计 CPU 时间 | 0.359 秒 · 约占一个逻辑核心的 0.60% |
 
-这是一轮 Windows 11 Build 26200 空闲采样，天气已加载、秒数关闭、倒计时停止。内存取采样结束时的读数，CPU 比例按进程累计 CPU 时间除以实际采样时长计算。显示缩放、背景变化和硬件都会影响结果。
+这是修复版在 Windows 11 Build 26200 上的一次 60 秒采样，天气已加载、秒数关闭、倒计时停止。内存取采样结束时的读数，CPU 比例按进程累计 CPU 时间除以实际采样时长计算。显示缩放、背景变化和硬件都会影响结果。
 
 ## 自行构建
 

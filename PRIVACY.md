@@ -22,7 +22,7 @@ reg.exe add "HKCU\Software\DeskClock" /v Weather /t REG_DWORD /d 0 /f
 | [ipwho.is](https://ipwhois.io/privacy) | 主接口请求或解析失败时备用 | 同上 |
 | [Open-Meteo](https://open-meteo.com/en/terms) | 启动、开启天气时及约每 30 分钟获取当前气温和天气代码 | 出口 IP、经纬度（小数点后 4 位）、自动时区参数及常规请求信息 |
 
-请求使用 Windows 系统代理设置，用户代理为 `DeskClock/1.0`。IP 定位可能对应代理、VPN 或运营商出口。DeskClock 不调用 GPS。两家定位服务都失败时，程序会尝试上次缓存的位置。没有有效位置或天气请求失败时，天气栏自动隐藏。第三方各自管理请求日志，详情见上表链接。
+请求使用 Windows 系统代理设置，用户代理为 `DeskClock/1.0.1`。IP 定位可能对应代理、VPN 或运营商出口。DeskClock 不调用 GPS。两家定位服务都失败时，程序会尝试上次缓存的位置。没有有效位置或天气请求失败时，天气栏自动隐藏。第三方各自管理请求日志，详情见上表链接。
 
 ### 本机保存与清理
 
@@ -46,7 +46,7 @@ To disable weather **before first launch**, run the PowerShell command above. It
 | [ipwho.is](https://ipwhois.io/privacy) | Fallback if the primary lookup or parsing fails | Same as above |
 | [Open-Meteo](https://open-meteo.com/en/terms) | Current temperature and weather code at startup, when enabled and about every 30 minutes | Egress IP, latitude and longitude to four decimals, automatic time zone parameter and request metadata |
 
-DeskClock uses Windows proxy settings and the user agent `DeskClock/1.0`. A VPN, proxy or carrier can affect the estimate. The app does not use GPS. If both lookups fail, DeskClock tries cached coordinates. Missing coordinates or an unavailable forecast hide the weather field. The linked providers manage their own request logs.
+DeskClock uses Windows proxy settings and the user agent `DeskClock/1.0.1`. A VPN, proxy or carrier can affect the estimate. The app does not use GPS. If both lookups fail, DeskClock tries cached coordinates. Missing coordinates or an unavailable forecast hide the weather field. The linked providers manage their own request logs.
 
 ### Local data and controls
 
