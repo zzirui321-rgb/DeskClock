@@ -5,9 +5,9 @@
 
 <p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.0/DeskClock-v1.0-win-x64.zip"><b>下载 Windows x64 便携版</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.0">版本说明</a></p>
 
-![DeskClock 在浅色和深色背景间切换，展示专注倒计时与中文日期](assets/demo.gif)
+[![点击播放 DeskClock 宣传片，晨光中的山湖上方悬浮着桌面时钟](assets/DeskClock-Cover.jpg)](https://zzirui321-rgb.github.io/DeskClock/?lang=zh#film)
 
-<p align="center"><sub>时钟取自实机画面，山景为演示背景。</sub></p>
+<p align="center"><a href="https://zzirui321-rgb.github.io/DeskClock/?lang=zh#film"><b>▶ 观看宣传片</b></a>　·　36 秒　·　纯音乐版　·　<a href="https://zzirui321-rgb.github.io/DeskClock/?lang=zh">访问官网</a></p>
 
 ## 第一分钟
 
