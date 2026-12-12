@@ -1,0 +1,59 @@
+<p align="center"><img src="assets/icon.png" width="72" alt=""></p>
+<h1 align="center">DeskClock</h1>
+<p align="center">A Windows clock you can click right through.</p>
+<p align="center"><b>v1.0</b>　·　Windows x64　·　246.5 KiB　·　MIT　·　<a href="README.zh-CN.md">简体中文</a></p>
+
+<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.0/DeskClock-v1.0-win-x64.zip"><b>Download for Windows x64</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.0">Release notes</a></p>
+
+![DeskClock on light and dark backgrounds, switching to a focus timer and a Chinese date](assets/demo.gif)
+
+<p align="center"><sub>Real clock captures on illustrated backgrounds. The landscape is part of this demo.</sub></p>
+
+## First minute
+
+Extract **DeskClock-v1.0-win-x64.zip** and run **DeskClock.exe**. The clock appears above your windows. You can click a browser tab or select text right through it. Look for the clock icon in the Windows notification area, including the hidden icons menu.
+
+**Weather is on by default** and uses IP-based location at first launch. To start offline, [disable weather before opening the app](PRIVACY.md#english).
+
+| On the tray icon | What happens |
+|---|---|
+| **Click** | Hide the clock. Click again to bring it back. |
+| **Double-click** | Unlock the clock. Scroll over it to resize from 65% to 165%. Drag and release to lock. |
+| **Right-click** | Open Countdown, Appearance, Settings and help. |
+
+A single click waits for your Windows double-click interval. The clock starts visible on the next launch. A countdown keeps running while hidden.
+
+## Make it yours
+
+- **From daylight to dark mode.** The digits pick up a subtle tint from the window behind them. Hover to fade the clock. Enable seconds for a smaller, baseline-aligned readout.
+- **One clock, two desks.** Move the clock to another display and set its size, opacity and position there. Each display remembers its settings. Full-screen video on another monitor leaves your clock visible.
+- **Time a break.** Pick 25, 10 or 5 minutes. The date line becomes a countdown and the clock pulses three times at zero. The optional hourly reminder pulses twice, silently.
+- **Choose your language.** Settings → Language switches between the system default, 简体中文 and English.
+
+## Measured on Windows 11
+
+| v1.0 x64 | Local measurement |
+|---|---:|
+| Standalone executable | 252,416 bytes |
+| Private commit | 12.64 MiB |
+| Working set, including shared pages | 41.52 MiB |
+| CPU time over 60 seconds | 0.125 s · 0.21% of one logical core |
+
+One idle run on Windows 11 build 26200, with weather loaded, seconds off and no countdown. Memory values are end-of-run readings. CPU usage is process CPU time divided by elapsed time. Results vary with display scale, background activity and hardware.
+
+## Build from source
+
+Install Visual Studio 2022 Build Tools with **Desktop development with C++**, the x64 toolchain and a Windows SDK. Exit DeskClock from its tray menu, then run the following in PowerShell from the source directory.
+
+```powershell
+.\build.cmd
+.\DeskClock.exe
+```
+
+The script locates Visual Studio with vswhere and builds [one C++17 source file](clock.cpp) with MSVC `/W4` and a static runtime. Direct2D, DirectWrite and WinHTTP come with Windows. The EXE embeds its icon.
+
+## Privacy & license
+
+Weather can be disabled in **Appearance → Show weather**. Read about [network requests, screen sampling and local settings](PRIVACY.md#english).
+
+[MIT](LICENSE) covers DeskClock. Weather data by [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Temperatures are rounded and codes converted to icons. The [free hosted API](https://open-meteo.com/en/terms) is for non-commercial use.
