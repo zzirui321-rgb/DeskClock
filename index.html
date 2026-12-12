@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DeskClock — A quiet, click-through clock for Windows</title>
+<meta name="description" content="A tiny, open-source Windows clock that adapts to your desktop. Watch the 36-second film or download the portable app.">
+<meta name="theme-color" content="#0a1d2d">
+<link rel="canonical" href="https://zzirui321-rgb.github.io/DeskClock/">
+<meta property="og:title" content="DeskClock · 抬眼，就知道几点。">
+<meta property="og:description" content="A quiet desktop clock for Windows · 免费开源的 Windows 桌面时钟">
+<meta property="og:image" content="https://zzirui321-rgb.github.io/DeskClock/DeskClock-Cover.jpg">
+<meta property="og:url" content="https://zzirui321-rgb.github.io/DeskClock/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<script>
+const siteURL = new URL(location.href);
+const chinese = (siteURL.searchParams.get('lang') || navigator.language).toLowerCase().startsWith('zh');
+document.documentElement.lang = chinese ? 'zh-CN' : 'en';
+if (chinese) document.title = 'DeskClock · 轻盈的 Windows 桌面时钟';
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="vista" aria-hidden="true">
+  <canvas id="dawn" width="1920" height="1080"></canvas>
+  <canvas id="night" width="1920" height="1080"></canvas>
+</div>
+<header>
+  <a class="brand" href="./"><img src="icon.png" alt="" width="39" height="39">DeskClock</a>
+  <nav><a id="lang" href="?lang=zh"><span class="en">中文</span><span class="zh">English</span></a>
+  <a href="https://github.com/zzirui321-rgb/DeskClock">GitHub <svg viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a></nav>
+</header>
+<main>
+  <div class="clock"><time id="hour"></time><div id="date"></div></div>
+  <div class="copy">
+    <h1><span class="zh">抬眼，<br>就知道几点<span class="dot">。</span></span><span class="en">Time, at<br>a glance<span class="dot">.</span></span></h1>
+    <p class="intro zh">始终置顶，随背景变换字色。<br>鼠标移近，时钟淡出，点击照常穿过。</p>
+    <p class="intro en">A Windows clock that adapts to your background. <br>Hover to fade it. Click right through.</p>
+    <div class="actions">
+      <a class="download" href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.0/DeskClock-v1.0-win-x64.zip"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><span class="zh">下载 Windows 版</span><span class="en">Get for Windows</span></a>
+      <a href="#film" id="watch"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z" fill="currentColor" stroke="none"/></svg><span class="zh">观看短片</span><span class="en">Watch film</span><small>0:36</small></a>
+    </div>
+    <div class="spec">v1.0　·　Windows x64　·　246.5 KiB</div>
+  </div>
+</main>
+<footer>
+  <div class="links"><a href="https://github.com/zzirui321-rgb/DeskClock/blob/main/LICENSE"><span class="zh">MIT 开源</span><span class="en">MIT license</span></a><a id="privacy" href="https://github.com/zzirui321-rgb/DeskClock/blob/main/PRIVACY.md"><span class="zh">隐私说明</span><span class="en">Privacy</span></a></div>
+  <button id="theme" type="button" aria-pressed="false">
+    <svg class="moon" viewBox="0 0 24 24"><path d="M21 13A9.2 9.2 0 0 1 11 3 9.1 9.1 0 1 0 21 13Z"/></svg>
+    <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
+    <span id="switchLabel"></span>
+  </button>
+</footer>
+<dialog id="player" aria-labelledby="filmTitle">
+ <div class="cinema">
+  <div class="bar"><span id="filmTitle">DeskClock　·　<span class="zh">产品短片</span><span class="en">Product film</span></span>
+    <button id="closeFilm"><span class="en">Close</span><span class="zh">关闭</span><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></button>
+  </div>
+  <video id="movie" controls playsinline preload="none" poster="DeskClock-Cover.jpg" src="DeskClock-Music.mp4"></video>
+  <div class="control">
+    <button id="listen"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l6 5V4L7 9zM16 9q3 3 0 6m3-9q6 6 0 12"/></svg><span id="soundLabel"></span></button>
+    <a href="DeskClock-Music.mp4" download><span class="zh">下载短片</span><span class="en">Download film</span></a>
+  </div>
+ </div>
+</dialog>
+<noscript><a href="DeskClock-Music.mp4">▶ DeskClock · 0:36</a></noscript>
+<script src="app.js"></script>
+<script src="lake.js"></script>
+</body></html>
