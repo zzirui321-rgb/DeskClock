@@ -5,7 +5,7 @@
 
 <p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.0.1/DeskClock-v1.0.1-win-x64.zip"><b>Download for Windows x64</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.0.1">Release notes</a></p>
 
-[![Play the 36-second DeskClock film. The clock floats above a mountain lake at sunrise.](assets/DeskClock-Cover.jpg)](https://zzirui321-rgb.github.io/DeskClock/?lang=en#film)
+[![DeskClock on light and dark backgrounds, switching to a focus timer and a Chinese date](assets/demo.gif)](https://zzirui321-rgb.github.io/DeskClock/?lang=en#film)
 
 <p align="center"><a href="https://zzirui321-rgb.github.io/DeskClock/?lang=en#film"><b>▶ Watch the film</b></a>　·　0:36　·　v1.0 film · Music only　·　<a href="https://zzirui321-rgb.github.io/DeskClock/?lang=en">Visit the website</a></p>
 
