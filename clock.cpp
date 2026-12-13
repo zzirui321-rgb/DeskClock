@@ -99,7 +99,7 @@ const wchar_t* condition(int code) {
 using std::wstring;
 using std::to_wstring;
 namespace json=winrt::Windows::Data::Json;
-constexpr wchar_t version[]=L"v1.1.1";
+constexpr wchar_t version[]=L"v1.1.2";
 constexpr UINT updateTimer=5;
 HANDLE guard;
 constexpr wchar_t mutexName[]=L"Local\\LightDeskClock.Singleton";
@@ -113,7 +113,8 @@ struct Internet {
     ~Internet(){ if(h) WinHttpCloseHandle(h); }
 };
 std::string get(const wchar_t* host,const wstring& path, DWORD limit=256*1024) {
-    Internet s{WinHttpOpen(L"DeskClock/1.1.1",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
+    const auto agent=wstring(L"DeskClock/")+(version+1);
+    Internet s{WinHttpOpen(agent.c_str(),WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
     if (!s.h) throw 1;
     WinHttpSetTimeouts(s.h,5000,5000,8000,12000);
     Internet conn{WinHttpConnect(s.h,host,INTERNET_DEFAULT_HTTPS_PORT,0)};
@@ -224,20 +225,13 @@ void searchPlaces() {
     if(query.find_first_not_of(L"0123456789., -+，")==wstring::npos) return;
     wstring path=L"/v1/search?count=10&language=";
     path+=searchChinese ? L"zh&name=" : L"en&name=";
-    for(unsigned char ch:winrt::to_string(query==L"张江"?wstring(L"Zhangjiang"):query)) {
+    for(unsigned char ch:winrt::to_string(query)) {
         wchar_t hex[4]; swprintf_s(hex,L"%%%02X",unsigned(ch));path+=hex;
     }
     auto root=object(L"geocoding-api.open-meteo.com",path);
     if(!root.HasKey(L"results")) return;
     auto list=root.GetNamedArray(L"results");
-    for(unsigned i=0;i<list.Size();++i) {
-        auto p=decodePlace(list.GetObjectAt(i));
-        if(query==L"张江"){
-            if(p.name.find(L"上海")==wstring::npos && p.name.find(L"Shanghai")==wstring::npos) continue;
-            if(searchChinese) p.name=L"张江 · 上海市";
-        }
-        results.push_back(p);
-    }
+    for(unsigned i=0;i<list.Size();++i) results.push_back(decodePlace(list.GetObjectAt(i)));
 }
 DWORD WINAPI searchWorker(void*) {
     bool ok=false;
@@ -262,6 +256,7 @@ INT_PTR CALLBACK locationProc(HWND d,UINT msg,WPARAM wp,LPARAM) {
         case IDCANCEL: EndDialog(d,0); return TRUE;
         case 101:
             if(HIWORD(wp)==EN_CHANGE){
+                SendMessageW(d,DM_SETDEFID,102,0);
                 EnableWindow(GetDlgItem(d,IDOK),FALSE);
                 SendDlgItemMessageW(d,103,LB_RESETCONTENT,0,0);
             }
@@ -314,6 +309,7 @@ void showResults(bool ok) {
     SendDlgItemMessageW(d,103,LB_SETCURSEL,0,0);
     SetDlgItemTextW(d,104,tr(L"确认地点后再应用。",L"Check the location before applying."));
     EnableWindow(GetDlgItem(d,IDOK),TRUE);
+    SendMessageW(d,DM_SETDEFID,IDOK,0);
     SetFocus(GetDlgItem(d,103));
 }
 struct Release { wstring tag,digest,notes; DWORD bytes{}; };
@@ -405,8 +401,11 @@ bool restoreBackup(const wstring& exe){
 bool swapVersion(){
     auto exe=exePath();
     if(exe.empty() || staged.empty()) return false;
-    backupPath=exe+L"."+version+L".bak";
-    if(GetFileAttributesW(backupPath.c_str())!=INVALID_FILE_ATTRIBUTES) return false;
+    const auto base=exe+L"."+version+L".bak";
+    backupPath=base;
+    for(unsigned n=1;GetFileAttributesW(backupPath.c_str())!=INVALID_FILE_ATTRIBUTES;++n)
+        backupPath=base+L"."+to_wstring(n);
+    if(GetLastError()!=ERROR_FILE_NOT_FOUND) return false;
     SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
     HANDLE ready=CreateEventW(&sa,TRUE,FALSE,nullptr);
     if(!ready) return false;
@@ -1199,7 +1198,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
         if(msg==WM_TIMER && wp==poll) finishJobs();
         if(msg==WM_TIMER || msg==WM_CLOSE || msg==trayMsg || msg==WM_COMMAND) return 0;
     }
-    if (trayRestart && msg==trayRestart) { addTrayIcon(); return 0; }
+    if (!quitting && trayRestart && msg==trayRestart) { addTrayIcon(); return 0; }
     switch (msg) {
     case WM_COMMAND: command(LOWORD(wp)); return 0;
     case trayMsg:
@@ -1266,9 +1265,12 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
     }
     case WM_CLOSE:
         if(installing || confirming || searchDialog) return 0;
-        quitting=true; ShowWindow(w,SW_HIDE);finishJobs();return 0;
+        quitting=true;
+        Shell_NotifyIconW(NIM_DELETE,&tray);
+        ShowWindow(w,SW_HIDE);finishJobs();return 0;
     case WM_DESTROY:
-        Shell_NotifyIconW(NIM_DELETE,&tray); PostQuitMessage(0); return 0;
+        if(!quitting) Shell_NotifyIconW(NIM_DELETE,&tray);
+        PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(w,msg,wp,lp);
 }

@@ -1,15 +1,21 @@
 <p align="center"><img src="assets/icon.png" width="72" alt=""></p>
 <h1 align="center">DeskClock</h1>
 <p align="center">抬眼看时间，鼠标照常点到下面的窗口。</p>
-<p align="center"><b>v1.1.1</b>　·　Windows x64　·　320 KiB　·　MIT　·　<a href="README.md">English</a></p>
+<p align="center"><b>v1.1.2</b>　·　Windows x64　·　318.5 KiB　·　MIT　·　<a href="README.md">English</a></p>
 
-<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.1.1/DeskClock-v1.1.1-win-x64.zip"><b>下载 Windows x64 便携版</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.1.1">版本说明</a></p>
+<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.1.2/DeskClock-v1.1.2-win-x64.zip"><b>下载 Windows x64 便携版</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.1.2">版本说明</a></p>
 
 [![DeskClock 在浅色和深色背景间切换，展示专注倒计时与中文日期](assets/demo.gif)](https://zzirui321-rgb.github.io/DeskClock/?lang=zh#film)
 
 <p align="center"><a href="https://zzirui321-rgb.github.io/DeskClock/?lang=zh#film"><b>▶ 观看宣传片</b></a>　·　36 秒　·　v1.0 纯音乐版　·　<a href="https://zzirui321-rgb.github.io/DeskClock/?lang=zh">访问官网</a></p>
 
-## v1.1.1 更新
+## v1.1.2 更新
+
+- **搜索地点**　按回车搜索，在列表中选中地点后再按回车应用。修改输入后，回车会重新搜索。所有地名按输入查询，不再单独转写或筛选。
+- **备份与退出**　升级时如已有同名备份，新备份会自动编号。网络慢时，退出也会立即移除托盘图标。
+- **从 v1.1.1 升级**　右键托盘图标，打开「设置 → 检查更新」，确认后即可安装。旧版 v1.1.1 遇到同名备份仍会停止升级，此时可退出并手动替换程序，保留原备份。
+
+## 常用设置
 
 - **设置 → 自动隐藏**　只看时钟所在屏幕的前台窗口。可选「关闭」「仅全屏」（默认）或「最大化或全屏」。
 - **天气**　查看当前地点，切换 IP 定位、手动搜索或立即刷新。支持城市、区县、拼音和“纬度, 经度”。代理出口不在本地时，建议固定位置。
@@ -19,7 +25,7 @@
 
 ## 第一分钟
 
-解压 **DeskClock-v1.1.1-win-x64.zip**，双击 **DeskClock.exe**。时钟默认置顶并锁定，即使它覆盖了网页标签或一段文字，你也可以直接点击或选中下面的内容。操作入口在任务栏右侧的时钟图标里，找不到时先展开隐藏图标。
+解压 **DeskClock-v1.1.2-win-x64.zip**，双击 **DeskClock.exe**。时钟默认置顶并锁定，即使它覆盖了网页标签或一段文字，你也可以直接点击或选中下面的内容。操作入口在任务栏右侧的时钟图标里，找不到时先展开隐藏图标。
 
 **天气默认开启**，首次启动会根据公网 IP 估算位置。想从第一次运行就离线使用，可以[提前关闭天气与更新检查](PRIVACY.md#中文)。
 
@@ -40,14 +46,14 @@
 
 ## Windows 11 实测
 
-| v1.1.1 x64 | 本机数据 |
+| v1.1.2 x64 | 本机数据 |
 |---|---:|
-| 单个可执行文件 | 327,680 字节 |
-| 专用提交内存 | 11.36 MiB |
-| 工作集（含共享页面） | 34.26 MiB |
-| 60 秒累计 CPU 时间 | 0.094 秒 · 约占一个逻辑核心的 0.16% |
+| 单个可执行文件 | 326,144 字节 |
+| 专用提交内存 | 12.11 MiB |
+| 工作集（含共享页面） | 37.07 MiB |
+| 60 秒累计 CPU 时间 | 0.031 秒 · 约占一个逻辑核心的 0.05% |
 
-这是v1.1.1 在 Windows 11 Build 26200 上的一次 60 秒采样，天气已加载、秒数关闭、倒计时停止。内存取采样结束时的读数，CPU 比例按进程累计 CPU 时间除以实际采样时长计算。显示缩放、背景变化和硬件都会影响结果。
+这是 v1.1.2 在 Windows 11 Build 26200 上的一次 60 秒采样，天气已加载、秒数关闭、倒计时停止。内存取采样结束时的读数，CPU 比例按进程累计 CPU 时间除以实际采样时长计算。显示缩放、背景变化和硬件都会影响结果。
 
 ## 自行构建
 

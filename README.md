@@ -1,15 +1,21 @@
 <p align="center"><img src="assets/icon.png" width="72" alt=""></p>
 <h1 align="center">DeskClock</h1>
 <p align="center">A Windows clock you can click right through.</p>
-<p align="center"><b>v1.1.1</b>　·　Windows x64　·　320 KiB　·　MIT　·　<a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><b>v1.1.2</b>　·　Windows x64　·　318.5 KiB　·　MIT　·　<a href="README.zh-CN.md">简体中文</a></p>
 
-<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.1.1/DeskClock-v1.1.1-win-x64.zip"><b>Download for Windows x64</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.1.1">Release notes</a></p>
+<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.1.2/DeskClock-v1.1.2-win-x64.zip"><b>Download for Windows x64</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.1.2">Release notes</a></p>
 
 [![DeskClock on light and dark backgrounds, switching to a focus timer and a Chinese date](assets/demo.gif)](https://zzirui321-rgb.github.io/DeskClock/?lang=en#film)
 
 <p align="center"><a href="https://zzirui321-rgb.github.io/DeskClock/?lang=en#film"><b>▶ Watch the film</b></a>　·　0:36　·　v1.0 film · Music only　·　<a href="https://zzirui321-rgb.github.io/DeskClock/?lang=en">Visit the website</a></p>
 
-## New in v1.1.1
+## New in v1.1.2
+
+- **Place search**　Press Enter to search, then Enter on a selected result to apply it. Edit the query to search again. All place names are handled the same way.
+- **Backups and exit**　Updates number new backups when a filename is taken. On slow networks, the tray icon now disappears as soon as you exit.
+- **Upgrading from v1.1.1**　Right-click the tray icon, choose Settings → Check for updates and confirm. If an existing backup blocks the old updater, exit and replace the executable manually. Keep your backup.
+
+## Quick settings
 
 - **Settings → Auto-hide** applies to the foreground window on the same display. Choose Off, Full screen only (default), or Maximized or full screen.
 - **Weather** shows your location. Choose automatic IP lookup, search by city or district, enter latitude and longitude, or refresh now. Pin your location when using a VPN.
@@ -19,7 +25,7 @@
 
 ## First minute
 
-Extract **DeskClock-v1.1.1-win-x64.zip** and run **DeskClock.exe**. The clock appears above your windows. You can click a browser tab or select text right through it. Look for the clock icon in the Windows notification area, including the hidden icons menu.
+Extract **DeskClock-v1.1.2-win-x64.zip** and run **DeskClock.exe**. The clock appears above your windows. You can click a browser tab or select text right through it. Look for the clock icon in the Windows notification area, including the hidden icons menu.
 
 **Weather is on by default** and uses IP-based location at first launch. To start offline, [disable weather and update checks before opening the app](PRIVACY.md#english).
 
@@ -40,14 +46,14 @@ A single click waits for your Windows double-click interval. The clock starts vi
 
 ## Measured on Windows 11
 
-| v1.1.1 x64 | Local measurement |
+| v1.1.2 x64 | Local measurement |
 |---|---:|
-| Standalone executable | 327,680 bytes |
-| Private commit | 11.36 MiB |
-| Working set, including shared pages | 34.26 MiB |
-| CPU time over 60 seconds | 0.094 s · 0.16% of one logical core |
+| Standalone executable | 326,144 bytes |
+| Private commit | 12.11 MiB |
+| Working set, including shared pages | 37.07 MiB |
+| CPU time over 60 seconds | 0.031 s · 0.05% of one logical core |
 
-A 60-second sample of the v1.1.1 build on Windows 11 build 26200, with weather loaded, seconds off and no countdown. Memory values are end-of-run readings. CPU usage is process CPU time divided by elapsed time. Results vary with display scale, background activity and hardware.
+A 60-second sample of the v1.1.2 build on Windows 11 build 26200, with weather loaded, seconds off and no countdown. Memory values are end-of-run readings. CPU usage is process CPU time divided by elapsed time. Results vary with display scale, background activity and hardware.
 
 ## Build from source
 

@@ -17,7 +17,7 @@ reg.exe add "HKCU\Software\DeskClock" /v AutoUpdate /t REG_DWORD /d 0 /f
 
 ### 位置搜索与版本检查
 
-**天气** 可选择 IP 自动定位或手动搜索。点击搜索时，地名会发送至 [Open-Meteo 地理编码服务](https://open-meteo.com/en/docs/geocoding-api)，部分地名会转为拼音。坐标在本地解析。应用手动位置后不再查询 IP，天气开启时仍会将坐标发给预报服务。立即刷新会按当前模式重新定位或使用固定坐标。
+**天气** 可选择 IP 自动定位或手动搜索。点击搜索时，地名会发送至 [Open-Meteo 地理编码服务](https://open-meteo.com/en/docs/geocoding-api)。坐标在本地解析。应用手动位置后不再查询 IP，天气开启时仍会将坐标发给预报服务。立即刷新会按当前模式重新定位或使用固定坐标。
 
 **设置 → 每天检查更新** 默认开启，独立于天气。启动约 15 秒后检查，自动请求间隔至少 24 小时。手动检查不受此限制。GitHub 收到常规 HTTPS 信息，包括出口 IP 和程序版本，不接收天气坐标。只有确认后才会从 GitHub 下载便携包。校验值来自同一个 GitHub Release，不能替代独立的代码签名。`City`、`AutoUpdate` 和上次检查时间 `LastCheck` 保存在下述注册表项中。
 
@@ -29,7 +29,7 @@ reg.exe add "HKCU\Software\DeskClock" /v AutoUpdate /t REG_DWORD /d 0 /f
 | [ipwho.is](https://ipwhois.io/privacy) | 主接口请求或解析失败时备用 | 同上 |
 | [Open-Meteo](https://open-meteo.com/en/terms) | 启动、开启天气时及约每 30 分钟获取当前气温和天气代码 | 出口 IP、经纬度（小数点后 4 位）、自动时区参数及常规请求信息 |
 
-请求使用 Windows 系统代理设置，用户代理为 `DeskClock/1.1.1`。IP 定位可能对应代理、VPN 或运营商出口。DeskClock 不调用 GPS。两家定位服务都失败时，程序会尝试上次缓存的位置。没有有效位置或天气请求失败时，天气栏自动隐藏。第三方各自管理请求日志，详情见上表链接。
+请求使用 Windows 系统代理设置，用户代理为 `DeskClock/1.1.2`。IP 定位可能对应代理、VPN 或运营商出口。DeskClock 不调用 GPS。两家定位服务都失败时，程序会尝试上次缓存的位置。没有有效位置或天气请求失败时，天气栏自动隐藏。第三方各自管理请求日志，详情见上表链接。
 
 ### 本机保存与清理
 
@@ -47,7 +47,7 @@ For an offline first launch, run both PowerShell commands above. They disable we
 
 ### Location search and update checks
 
-In **Weather**, choose IP lookup or search manually. Search sends the place name (sometimes transliterated) to [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api). Coordinates are parsed locally. A pinned location skips IP lookup. With weather enabled, the forecast service receives the coordinates. Refresh now repeats IP lookup in automatic mode or uses your pinned coordinates.
+In **Weather**, choose IP lookup or search manually. Search sends the place name to [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api). Coordinates are parsed locally. A pinned location skips IP lookup. With weather enabled, the forecast service receives the coordinates. Refresh now repeats IP lookup in automatic mode or uses your pinned coordinates.
 
 **Settings → Check daily for updates** defaults to on independently of weather. Automatic checks start after about 15 seconds and run at most once per 24 hours. Manual checks are available anytime. GitHub receives normal HTTPS metadata, including your egress IP and app version, without weather coordinates. Only confirmation starts a package download. A digest from the same GitHub release does not provide independent code signing. The key below stores `City`, `AutoUpdate` and the last check time `LastCheck`.
 
@@ -59,7 +59,7 @@ In **Weather**, choose IP lookup or search manually. Search sends the place name
 | [ipwho.is](https://ipwhois.io/privacy) | Fallback if the primary lookup or parsing fails | Same as above |
 | [Open-Meteo](https://open-meteo.com/en/terms) | Current temperature and weather code at startup, when enabled and about every 30 minutes | Egress IP, latitude and longitude to four decimals, automatic time zone parameter and request metadata |
 
-DeskClock uses Windows proxy settings and the user agent `DeskClock/1.1.1`. A VPN, proxy or carrier can affect the estimate. The app does not use GPS. If both lookups fail, DeskClock tries cached coordinates. Missing coordinates or an unavailable forecast hide the weather field. The linked providers manage their own request logs.
+DeskClock uses Windows proxy settings and the user agent `DeskClock/1.1.2`. A VPN, proxy or carrier can affect the estimate. The app does not use GPS. If both lookups fail, DeskClock tries cached coordinates. Missing coordinates or an unavailable forecast hide the weather field. The linked providers manage their own request logs.
 
 ### Local data and controls
 
