@@ -1,31 +1,31 @@
 <p align="center"><img src="assets/icon.png" width="72" alt=""></p>
 <h1 align="center">DeskClock</h1>
 <p align="center">抬眼看时间，鼠标照常点到下面的窗口。</p>
-<p align="center"><b>v1.1.2</b>　·　Windows x64　·　318.5 KiB　·　MIT　·　<a href="README.md">English</a></p>
+<p align="center"><b>v1.1.3</b>　·　Windows x64　·　318.5 KiB　·　MIT　·　<a href="README.md">English</a></p>
 
-<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.1.2/DeskClock-v1.1.2-win-x64.zip"><b>下载 Windows x64 便携版</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.1.2">版本说明</a></p>
+<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.1.3/DeskClock-v1.1.3-win-x64.zip"><b>下载 Windows x64 便携版</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.1.3">版本说明</a></p>
 
 [![DeskClock 在浅色和深色背景间切换，展示专注倒计时与中文日期](assets/demo.gif)](https://zzirui321-rgb.github.io/DeskClock/?lang=zh#film)
 
 <p align="center"><a href="https://zzirui321-rgb.github.io/DeskClock/?lang=zh#film"><b>▶ 观看宣传片</b></a>　·　36 秒　·　v1.0 纯音乐版　·　<a href="https://zzirui321-rgb.github.io/DeskClock/?lang=zh">访问官网</a></p>
 
-## v1.1.2 更新
+## v1.1.3 更新
 
-- **搜索地点**　按回车搜索，在列表中选中地点后再按回车应用。修改输入后，回车会重新搜索。所有地名按输入查询，不再单独转写或筛选。
-- **备份与退出**　升级时如已有同名备份，新备份会自动编号。网络慢时，退出也会立即移除托盘图标。
-- **从 v1.1.1 升级**　右键托盘图标，打开「设置 → 检查更新」，确认后即可安装。旧版 v1.1.1 遇到同名备份仍会停止升级，此时可退出并手动替换程序，保留原备份。
+- **查看版本**　右键托盘图标，「检查更新」右侧就是当前版本，无需联网查询。
+- **发现新版**　菜单会同时显示当前版本和目标版本。点击可查看更新说明和下载大小，确认后才会安装。
+- **从 v1.1.2 升级**　旧版入口仍在「设置 → 检查更新」。升级后，手动检查移到一级菜单，「每天检查更新」开关仍在「设置」里。
 
 ## 常用设置
 
 - **设置 → 自动隐藏**　只看时钟所在屏幕的前台窗口。可选「关闭」「仅全屏」（默认）或「最大化或全屏」。
 - **天气**　查看当前地点，切换 IP 定位、手动搜索或立即刷新。支持城市、区县、拼音和“纬度, 经度”。代理出口不在本地时，建议固定位置。
 - **雨势**　一道、两道、三道雨线分别代表小雨、中雨和大雨，雨线随雨势加深。强度来自预报服务的天气代码。
-- **设置 → 检查更新**　默认每天静默检查一次，可关闭。确认版本、说明和大小后才下载，校验 SHA-256 后替换程序并重启。请先结束倒计时，程序目录需要可写。保留旧版备份和注册表偏好。
+- **检查更新**　默认每天静默检查一次，可关闭。确认版本、说明和大小后才下载，校验 SHA-256 后替换程序并重启。请先结束倒计时，程序目录需要可写。保留旧版备份和注册表偏好。
 - 从 v1.0.1 或更早版本升级时，请先从托盘退出，再手动替换 DeskClock.exe。原有偏好会保留。
 
 ## 第一分钟
 
-解压 **DeskClock-v1.1.2-win-x64.zip**，双击 **DeskClock.exe**。时钟默认置顶并锁定，即使它覆盖了网页标签或一段文字，你也可以直接点击或选中下面的内容。操作入口在任务栏右侧的时钟图标里，找不到时先展开隐藏图标。
+解压 **DeskClock-v1.1.3-win-x64.zip**，双击 **DeskClock.exe**。时钟默认置顶并锁定，即使它覆盖了网页标签或一段文字，你也可以直接点击或选中下面的内容。操作入口在任务栏右侧的时钟图标里，找不到时先展开隐藏图标。
 
 **天气默认开启**，首次启动会根据公网 IP 估算位置。想从第一次运行就离线使用，可以[提前关闭天气与更新检查](PRIVACY.md#中文)。
 
@@ -33,7 +33,7 @@
 |---|---|
 | **单击** | 隐藏时钟，再点一次恢复。 |
 | **双击** | 解锁位置。把鼠标移到时钟上，滚轮缩放至 65%–165%，拖动松手即锁定。 |
-| **右键** | 打开倒计时、外观、天气、设置和使用说明。 |
+| **右键** | 查看版本、检查更新，打开倒计时、外观、天气、设置和使用说明。 |
 
 单击会等待 Windows 的双击判定时间。隐藏期间倒计时继续运行，下次启动时钟会重新显示。
 

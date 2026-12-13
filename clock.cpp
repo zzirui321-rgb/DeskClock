@@ -99,7 +99,7 @@ const wchar_t* condition(int code) {
 using std::wstring;
 using std::to_wstring;
 namespace json=winrt::Windows::Data::Json;
-constexpr wchar_t version[]=L"v1.1.2";
+constexpr wchar_t version[]=L"v1.1.3";
 constexpr UINT updateTimer=5;
 HANDLE guard;
 constexpr wchar_t mutexName[]=L"Local\\LightDeskClock.Singleton";
@@ -1094,11 +1094,14 @@ void menu() {
     AppendMenuW(languages,0,42,L"English");
     CheckMenuRadioItem(languages,40,42,40+lang,MF_BYCOMMAND);
     option(settings,53,tr(L"每天检查更新",L"Check daily for updates"),autoUpdate);
-    wstring updateLabel=available.tag.empty() ? tr(L"检查更新…",L"Check for updates…") :
-        tr(L"发现新版本 ",L"Update available: ")+available.tag;
-    if(updateThread) updateLabel=installing ? tr(L"正在更新…",L"Updating…") : tr(L"正在检查…",L"Checking…");
-    AppendMenuW(settings,updateThread?MF_GRAYED:0,54,updateLabel.c_str());
     AppendMenuW(settings,0,5,tr(L"重置位置",L"Reset position"));
+    wstring updateLabel=tr(L"检查更新…",L"Check for updates…");
+    if(updateThread) updateLabel=installing ? tr(L"正在更新…",L"Updating…") : tr(L"正在检查…",L"Checking…");
+    else if(!available.tag.empty()) updateLabel=tr(L"发现新版本",L"Update available");
+    updateLabel+=L"\t";
+    updateLabel+=version;
+    if(!available.tag.empty()) updateLabel+=L" → "+available.tag;
+    AppendMenuW(root,updateThread?MF_GRAYED:0,54,updateLabel.c_str());
     AppendMenuW(root,0,34,tr(L"使用说明",L"How to use"));
     AppendMenuW(root,MF_SEPARATOR,0,nullptr);
     AppendMenuW(root,installing?MF_GRAYED:0,6,tr(L"退出",L"Exit"));
