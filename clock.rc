@@ -1,8 +1,8 @@
 1 ICON "DeskClock.ico"
 
 1 VERSIONINFO
-FILEVERSION 1,0,1,0
-PRODUCTVERSION 1,0,1,0
+FILEVERSION 1,1,1,0
+PRODUCTVERSION 1,1,1,0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -11,9 +11,9 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "DeskClock"
-            VALUE "FileVersion", "1.0.1"
+            VALUE "FileVersion", "1.1.1"
             VALUE "ProductName", "DeskClock"
-            VALUE "ProductVersion", "1.0.1"
+            VALUE "ProductVersion", "1.1.1"
             VALUE "OriginalFilename", "DeskClock.exe"
         END
     END
@@ -21,4 +21,19 @@ BEGIN
     BEGIN
         VALUE "Translation", 0x0409, 1200
     END
+END
+
+#include <windows.h>
+110 DIALOGEX 0,0,288,170
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "DeskClock"
+FONT 10,"Segoe UI"
+BEGIN
+    LTEXT "",100,10,8,266,12
+    EDITTEXT 101,10,23,210,16,ES_AUTOHSCROLL
+    DEFPUSHBUTTON "Search",102,226,22,52,18
+    LISTBOX 103,10,45,268,79,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    LTEXT "",104,10,128,268,12
+    PUSHBUTTON "Use location",1,135,144,83,18
+    PUSHBUTTON "Cancel",2,224,144,54,18
 END

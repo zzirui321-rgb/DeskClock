@@ -13,6 +13,13 @@
 #include <cmath>
 #include <cstdio>
 #include <vector>
+#define WINRT_LEAN_AND_MEAN
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Data.Json.h>
+#include <bcrypt.h>
+#include <ctime>
+#include <string>
+
 
 using Microsoft::WRL::ComPtr;
 using std::clamp;
@@ -31,12 +38,14 @@ const wchar_t* timerName(int i) {
     const wchar_t* names[]={tr(L"专注",L"Focus"),tr(L"提醒",L"Timer"),tr(L"短休",L"Break")};
     return names[i];
 }
-constexpr UINT weatherMsg=WM_APP+2, weatherTimer=3, resizeMsg=WM_APP+3;
+constexpr UINT weatherTimer=3, resizeMsg=WM_APP+3;
 HWND clockWindow;
 NOTIFYICONDATAW tray{sizeof(tray)};
 UINT trayRestart, dpi = 96;
 int percent=100, level, stamp=-1, captionWidth, wheelDelta, mode, remaining=-1;
-bool weatherOn, autoHide, hidden, fetching;
+bool weatherOn, hidden;
+enum HideMode : DWORD { Never, FullscreenOnly, MaximizedOrFullscreen };
+HideMode hideMode=FullscreenOnly;
 int weatherCode=-1, temperature;
 bool hourly;
 ULONGLONG chime, minuteFade;
@@ -80,101 +89,406 @@ const wchar_t* condition(int code) {
     if (code==3) return tr(L"阴",L"Overcast");
     if (code==45 || code==48) return tr(L"雾",L"Fog");
     if (code>=51 && code<=57) return tr(L"细雨",L"Drizzle");
-    if ((code>=61 && code<=67) || (code>=80 && code<=82)) return tr(L"雨",L"Rain");
+    if (code==61 || code==80) return tr(L"小雨",L"Light rain");
+    if (code==63 || code==81) return tr(L"中雨",L"Moderate rain");
+    if (code==65 || code==82) return tr(L"大雨",L"Heavy rain");
+    if (code==66 || code==67) return tr(L"冻雨",L"Freezing rain");
     if ((code>=71 && code<=77) || code==85 || code==86) return tr(L"雪",L"Snow");
     return code==95 || code==96 || code==99 ? tr(L"雷雨",L"Thunderstorm") : nullptr;
 }
+using std::wstring;
+using std::to_wstring;
+namespace json=winrt::Windows::Data::Json;
+constexpr wchar_t version[]=L"v1.1.1";
+constexpr UINT updateTimer=5;
+HANDLE guard;
+constexpr wchar_t mutexName[]=L"Local\\LightDeskClock.Singleton";
+
+struct Apartment {
+    explicit Apartment(winrt::apartment_type type=winrt::apartment_type::multi_threaded){ winrt::init_apartment(type); }
+    ~Apartment(){ winrt::uninit_apartment(); }
+};
 struct Internet {
     HINTERNET h;
-    ~Internet() { if (h) WinHttpCloseHandle(h); }
+    ~Internet(){ if(h) WinHttpCloseHandle(h); }
 };
-bool number(const char* current,const char* key,double& value) {
-    const char* p=strstr(current,key);
-    if (!p || !(p=strchr(p,':'))) return false;
-    char* end;
-    ++p;
-    p+=strspn(p," \t\r\n");
-    bool quoted=*p=='"';
-    if (quoted) ++p;
-    value=strtod(p,&end);
-    if (end==p) return false;
-    if (quoted && *end++!='"') return false;
-    while (*end==' ' || *end=='\n' || *end=='\r' || *end=='\t') ++end;
-    return (*end==',' || *end=='}') && std::isfinite(value);
-}
-using Response=char[16384];
-bool getJson(HINTERNET session,const wchar_t* server,const wchar_t* path,Response& body) {
-    Internet host{WinHttpConnect(session,server,INTERNET_DEFAULT_HTTPS_PORT,0)};
-    if (!host.h) return false;
-    Internet req{WinHttpOpenRequest(host.h,L"GET",path,nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE)};
+std::string get(const wchar_t* host,const wstring& path, DWORD limit=256*1024) {
+    Internet s{WinHttpOpen(L"DeskClock/1.1.1",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
+    if (!s.h) throw 1;
+    WinHttpSetTimeouts(s.h,5000,5000,8000,12000);
+    Internet conn{WinHttpConnect(s.h,host,INTERNET_DEFAULT_HTTPS_PORT,0)};
+    if (!conn.h) throw 1;
+    Internet req{WinHttpOpenRequest(conn.h,L"GET",path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE)};
     DWORD status=0, bytes=sizeof(status);
     if (!req.h || !WinHttpSendRequest(req.h,nullptr,0,nullptr,0,0,0) || !WinHttpReceiveResponse(req.h,nullptr) ||
-        !WinHttpQueryHeaders(req.h,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&bytes,nullptr) || status!=200) return false;
-    DWORD used=0, got;
-    do {
-        if (used>=sizeof(body)-1 || !WinHttpReadData(req.h,body+used,DWORD(sizeof(body)-1-used),&got)) return false;
-        used+=got;
-    } while (got);
-    body[used]=0;
-    return used!=0;
-}
-bool fetch(int& temp,int& code) {
-    Internet session{WinHttpOpen(L"DeskClock/1.0.1",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0)};
-    if (!session.h) return false;
-    WinHttpSetTimeouts(session.h,5000,5000,6000,6000);
-    Response body;
-    int lat=int(setting(L"Lat",INT_MAX)), lon=int(setting(L"Lon",INT_MAX));
-    bool cached=lat>=-900000 && lat<=900000 && lon>=-1800000 && lon<=1800000;
-    // Only one weather worker runs at a time.
-    static ULONGLONG nextFix=0;
-    ULONGLONG now=GetTickCount64();
-    if (!cached || (now>=nextFix && !setting(L"ManualLocation",0))) {
-        auto locate=[&](const wchar_t* host,const wchar_t* path) {
-            double a,b;
-            if (!getJson(session.h,host,path,body) ||
-                !number(body,"\"latitude\"",a) || !number(body,"\"longitude\"",b) ||
-                std::abs(a)>90 || std::abs(b)>180) return false;
-            lat=int(std::lround(a*10000)); lon=int(std::lround(b*10000));
-            save(L"Lat",DWORD(lat)); save(L"Lon",DWORD(lon));
-            return true;
-        };
-        if (locate(L"get.geojs.io",L"/v1/ip/geo.json") || locate(L"ipwho.is",L"/"))
-            nextFix=now+6*60*60*1000ULL;
-        else if (!cached) return false;
+        !WinHttpQueryHeaders(req.h,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&bytes,nullptr) || status!=200) throw 1;
+    std::string body;
+    char buf[16384];
+    for (;;) {
+        DWORD n=0;
+        if (!WinHttpReadData(req.h,buf,sizeof(buf),&n) || body.size()+n>limit) throw 1;
+        if (!n) return body;
+        body.append(buf,n);
     }
-    wchar_t path[200];
-    swprintf_s(path,L"/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code&timezone=auto",
-        lat/10000.,lon/10000.);
-    if (!getJson(session.h,L"api.open-meteo.com",path,body)) return false;
-    char* obj=strstr(body,"\"current\"");
-    if (!obj || !(obj=strchr(obj,'{'))) return false;
-    char* close=strchr(obj,'}');
-    if (!close) return false;
-    close[1]=0;
-    double t,c;
-    if (!number(obj,"\"temperature_2m\"",t) || !number(obj,"\"weather_code\"",c) || std::abs(t)>100 || c<0 || c>99 || c!=int(c)) return false;
-    temp=int(std::lround(t)); code=int(c);
-    return true;
 }
-DWORD WINAPI weatherWorker(void* owner) {
-    int temp=0,code=-1;
-    bool ok=fetch(temp,code);
-    PostMessageW(static_cast<HWND>(owner),weatherMsg,ok ? WPARAM(code+1) : 0,temp);
+json::JsonObject object(const wchar_t* host,const wstring& path) {
+    return json::JsonObject::Parse(winrt::to_hstring(get(host,path)));
+}
+struct Place { int lat=INT_MAX,lon=INT_MAX; wstring name; };
+Place location;
+bool manual;
+ULONGLONG nextFix;
+bool valid(double a,double b){return std::abs(a)<=90 && std::abs(b)<=180;}
+wstring coords(const Place& p) {
+    wchar_t s[64];
+    swprintf_s(s,L"%.4f, %.4f",p.lat/10000.,p.lon/10000.);
+    return s;
+}
+void storePlace(const Place& p) {
+    location=p;
+    save(L"Lat",p.lat); save(L"Lon",p.lon);
+    RegSetKeyValueW(HKEY_CURRENT_USER,prefs,L"City",REG_SZ,p.name.c_str(),DWORD((p.name.size()+1)*sizeof(wchar_t)));
+}
+Place decodePlace(const json::JsonObject& obj) {
+    auto number=[&](const wchar_t* key) {
+        auto val=obj.GetNamedValue(key);
+        if (val.ValueType()==json::JsonValueType::Number) return val.GetNumber();
+        auto str=val.GetString();
+        wchar_t* end;
+        double d=wcstod(str.c_str(),&end);
+        if (*end || end==str.c_str()) throw 1;
+        return d;
+    };
+    double lat=number(L"latitude"),lon=number(L"longitude");
+    if(!valid(lat,lon)) throw 1;
+    wstring name;
+    for(auto key:{L"name",L"city",L"admin2",L"admin1",L"region",L"country"}) {
+        wstring part(obj.GetNamedString(key,L""));
+        if(!part.empty() && name.find(part)==wstring::npos) {
+            if (!name.empty()) name+=L" · ";
+            name+=part;
+        }
+    }
+    return {int(std::lround(lat*10000)),int(std::lround(lon*10000)),name.substr(0,120)};
+}
+struct Weather {
+    Place place;
+    bool locate,fixed;
+    int temp,code;
+} weather;
+bool pending;
+HANDLE weatherThread;
+DWORD WINAPI weatherWorker(void*) {
+    try {
+        Apartment apartment;
+        if(weather.locate) {
+            try {weather.place=decodePlace(object(L"get.geojs.io",L"/v1/ip/geo.json"));weather.fixed=true;}
+            catch (...) {
+                try {weather.place=decodePlace(object(L"ipwho.is",L"/"));weather.fixed=true;}
+                catch (...) {}
+            }
+        }
+        const Place& p=weather.place;
+        if(!valid(p.lat/10000.,p.lon/10000.)) throw 1;
+        wchar_t path[200];
+        swprintf_s(path,L"/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code&timezone=auto",
+            p.lat/10000.,p.lon/10000.);
+        auto obj=object(L"api.open-meteo.com",path).GetNamedObject(L"current");
+        double t=obj.GetNamedNumber(L"temperature_2m"), c=obj.GetNamedNumber(L"weather_code");
+        if(std::abs(t)<=100 && c>=0 && c<=99 && c==int(c)) {
+            weather.temp=int(std::lround(t)); weather.code=int(c);
+        }
+    } catch (...) {}
+
     return 0;
 }
-void requestWeather() {
-    if (!weatherOn || fetching) return;
-    HANDLE thread=CreateThread(nullptr,0,weatherWorker,clockWindow,0,nullptr);
-    if (thread) { fetching=true; CloseHandle(thread); }
+void requestWeather(bool refresh=false) {
+    if(refresh) nextFix=0;
+    if(weatherThread){pending=true;return;}
+    if(!weatherOn) return;
+    weather={location,!manual && GetTickCount64()>=nextFix,false,0,-1};
+    weatherThread=CreateThread(nullptr,0,weatherWorker,nullptr,0,nullptr);
 }
-bool fullscreen() {
+HWND searchDialog;
+HANDLE searchThread;
+wstring query;
+bool searchChinese,searchOK;
+std::vector<Place> results;
+void searchPlaces() {
+    double a,b;
+    wchar_t extra;
+    if(swscanf_s(query.c_str(),L" %lf , %lf %c",&a,&b,&extra,1u)==2 && valid(a,b)) {
+        results.push_back({int(std::lround(a*10000)),int(std::lround(b*10000)),L""});
+        return;
+    }
+    if(query.find_first_not_of(L"0123456789., -+，")==wstring::npos) return;
+    wstring path=L"/v1/search?count=10&language=";
+    path+=searchChinese ? L"zh&name=" : L"en&name=";
+    for(unsigned char ch:winrt::to_string(query==L"张江"?wstring(L"Zhangjiang"):query)) {
+        wchar_t hex[4]; swprintf_s(hex,L"%%%02X",unsigned(ch));path+=hex;
+    }
+    auto root=object(L"geocoding-api.open-meteo.com",path);
+    if(!root.HasKey(L"results")) return;
+    auto list=root.GetNamedArray(L"results");
+    for(unsigned i=0;i<list.Size();++i) {
+        auto p=decodePlace(list.GetObjectAt(i));
+        if(query==L"张江"){
+            if(p.name.find(L"上海")==wstring::npos && p.name.find(L"Shanghai")==wstring::npos) continue;
+            if(searchChinese) p.name=L"张江 · 上海市";
+        }
+        results.push_back(p);
+    }
+}
+DWORD WINAPI searchWorker(void*) {
+    bool ok=false;
+    try {Apartment apartment;searchPlaces();ok=true;} catch (...) {}
+    searchOK=ok;
+    return 0;
+}
+INT_PTR CALLBACK locationProc(HWND d,UINT msg,WPARAM wp,LPARAM) {
+    switch(msg) {
+    case WM_INITDIALOG:
+        searchDialog=d;
+        SetWindowTextW(d,tr(L"天气位置",L"Weather location"));
+        SetDlgItemTextW(d,100,tr(L"城市、区县或纬度, 经度",L"City, district or latitude, longitude"));
+        SetDlgItemTextW(d,102,tr(L"搜索",L"Search"));
+        SetDlgItemTextW(d,IDOK,tr(L"使用此位置",L"Use location"));
+        SetDlgItemTextW(d,IDCANCEL,tr(L"取消",L"Cancel"));
+        SendDlgItemMessageW(d,101,EM_SETLIMITTEXT,80,0);
+        EnableWindow(GetDlgItem(d,IDOK),FALSE);
+        return TRUE;
+    case WM_COMMAND:
+        switch(LOWORD(wp)){
+        case IDCANCEL: EndDialog(d,0); return TRUE;
+        case 101:
+            if(HIWORD(wp)==EN_CHANGE){
+                EnableWindow(GetDlgItem(d,IDOK),FALSE);
+                SendDlgItemMessageW(d,103,LB_RESETCONTENT,0,0);
+            }
+            break;
+        case 102: {
+            if(searchThread) return TRUE;
+            wchar_t text[81]{};
+            if(!GetDlgItemTextW(d,101,text,_countof(text))) return TRUE;
+            query=text; searchChinese=chinese(); results.clear();
+            std::replace(query.begin(),query.end(),L'，',L',');
+            SendDlgItemMessageW(d,103,LB_RESETCONTENT,0,0);
+            EnableWindow(GetDlgItem(d,IDOK),FALSE);
+            searchThread=CreateThread(nullptr,0,searchWorker,nullptr,0,nullptr);
+            SetDlgItemTextW(d,104,searchThread ? tr(L"搜索中…",L"Searching…") : tr(L"无法搜索",L"Search failed"));
+            EnableWindow(GetDlgItem(d,102),!searchThread);
+            EnableWindow(GetDlgItem(d,101),!searchThread);
+            return TRUE;
+        }
+        case 103:
+            if(HIWORD(wp)!=LBN_DBLCLK) break;
+            [[fallthrough]];
+        case IDOK: {
+            int i=int(SendDlgItemMessageW(d,103,LB_GETCURSEL,0,0));
+            if(!searchThread && i>=0 && size_t(i)<results.size()){
+                manual=true; save(L"ManualLocation",1); storePlace(results[i]);
+                EndDialog(d,1);
+            }
+            return TRUE;
+        }
+        }
+        break;
+    case WM_DESTROY: searchDialog=nullptr; break;
+    }
+    return FALSE;
+}
+void showResults(bool ok) {
+    if(!searchDialog) return;
+    HWND d=searchDialog;
+    EnableWindow(GetDlgItem(d,102),TRUE);
+    EnableWindow(GetDlgItem(d,101),TRUE);
+    if(!ok || results.empty()){
+        SetDlgItemTextW(d,104,ok ? tr(L"未找到，请尝试拼音或坐标。",L"No matches. Try coordinates.") :
+            tr(L"联网失败，请重试。",L"Connection failed. Try again."));
+        return;
+    }
+    for(const auto& p:results) {
+        auto line=p.name+L"   "+coords(p);
+        SendDlgItemMessageW(d,103,LB_ADDSTRING,0,LPARAM(line.c_str()));
+    }
+    SendDlgItemMessageW(d,103,LB_SETCURSEL,0,0);
+    SetDlgItemTextW(d,104,tr(L"确认地点后再应用。",L"Check the location before applying."));
+    EnableWindow(GetDlgItem(d,IDOK),TRUE);
+    SetFocus(GetDlgItem(d,103));
+}
+struct Release { wstring tag,digest,notes; DWORD bytes{}; };
+Release available,offer;
+HANDLE updateThread;
+bool autoUpdate=true,installing,notifyUser,updateOK,confirming,swapping,quitting;
+wstring staged;
+unsigned long long versionNumber(const wstring& s) {
+    unsigned long long n=0;
+    size_t i=1;
+    if(s.empty() || s[0]!=L'v') return 0;
+    for(int j=0;j<3;++j){
+        if(j && (i>=s.size() || s[i++]!=L'.')) return 0;
+        size_t begin=i;
+        unsigned part=0;
+        while(i<s.size() && s[i]>=L'0' && s[i]<=L'9'){
+            part=part*10+s[i++]-L'0';
+            if(part>65535) return 0;
+        }
+        if(begin==i || (i>begin+1 && s[begin]==L'0')) return 0;
+        n=n*65536+part;
+    }
+    return i==s.size()?n:0;
+}
+wstring package(const wstring& tag){return L"DeskClock-"+tag+L"-win-x64";}
+Release inspectRelease(const json::JsonObject& doc) {
+    Release r;
+    r.tag=doc.GetNamedString(L"tag_name");
+    if(!versionNumber(r.tag) || doc.GetNamedBoolean(L"draft") || doc.GetNamedBoolean(L"prerelease")) throw 1;
+    if(versionNumber(r.tag)<=versionNumber(version)) return {};
+    auto assets=doc.GetNamedArray(L"assets");
+    for(unsigned i=0;i<assets.Size();++i){
+        auto a=assets.GetObjectAt(i);
+        if(a.GetNamedString(L"name")!=package(r.tag)+L".zip") continue;
+        r.digest=a.GetNamedString(L"digest");
+        double size=a.GetNamedNumber(L"size");
+        if(r.digest.size()!=71 || r.digest.substr(0,7)!=L"sha256:" || size<64 || size>8388608) throw 1;
+        r.bytes=DWORD(size);
+        r.notes=doc.GetNamedString(L"body",L"");
+        return r;
+    }
+    throw 1;
+}
+wstring exePath(){
+    wchar_t path[MAX_PATH];
+    DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
+    return n && n<MAX_PATH ? path : L"";
+}
+bool matchesVersion(const wstring& file,const wstring& tag){
+    DWORD size=GetFileVersionInfoSizeW(file.c_str(),nullptr);
+    std::vector<BYTE> data(size);
+    VS_FIXEDFILEINFO* v=nullptr; UINT len=0;
+    return size && GetFileVersionInfoW(file.c_str(),0,size,data.data()) &&
+        VerQueryValueW(data.data(),L"\\",reinterpret_cast<void**>(&v),&len) && len>=sizeof(*v) &&
+        (ULONGLONG(v->dwFileVersionMS)*65536+HIWORD(v->dwFileVersionLS))==versionNumber(tag);
+}
+wstring stagePackage(const Release& r,std::string& zip){
+    BYTE hash[32];
+    if(zip.size()!=r.bytes || zip.size()<30 || BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,
+        reinterpret_cast<BYTE*>(zip.data()),r.bytes,hash,32)!=0) throw 1;
+    wstring digest=L"sha256:";
+    for(BYTE b:hash){wchar_t hex[3];swprintf_s(hex,L"%02x",unsigned(b));digest+=hex;}
+    if(digest!=r.digest) throw 1;
+    // The release packer stores DeskClock.exe first, uncompressed. No archive paths are extracted.
+    auto field=[&](int offset,int count=2){DWORD n=0;memcpy(&n,zip.data()+offset,count);return n;};
+    auto name=winrt::to_string(package(r.tag)+L"/DeskClock.exe");
+    DWORD size=field(18,4), start=30+field(26)+field(28);
+    if(field(0,4)!=0x04034b50 || field(6)!=0 || field(8)!=0 || field(26)!=name.size() ||
+        zip.compare(30,name.size(),name) || size!=field(22,4) || size<1024 || start>zip.size() ||
+        size>zip.size()-start || zip.compare(start,2,"MZ")) throw 1;
+    auto path=exePath();
+    if(path.empty()) throw 1;
+    path+=L"."+to_wstring(GetCurrentProcessId())+L".new.exe";
+    HANDLE f=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(f==INVALID_HANDLE_VALUE) throw 1;
+    DWORD written=0;
+    bool ok=WriteFile(f,zip.data()+start,size,&written,nullptr) && written==size && FlushFileBuffers(f);
+    CloseHandle(f);
+    if(!ok || !matchesVersion(path,r.tag)){ DeleteFileW(path.c_str()); throw 1; }
+    return path;
+}
+bool recoveryFailed=false;
+wstring backupPath;
+bool restoreBackup(const wstring& exe){
+    if(MoveFileExW(backupPath.c_str(),exe.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) return true;
+    recoveryFailed=true;
+    return false;
+}
+bool swapVersion(){
+    auto exe=exePath();
+    if(exe.empty() || staged.empty()) return false;
+    backupPath=exe+L"."+version+L".bak";
+    if(GetFileAttributesW(backupPath.c_str())!=INVALID_FILE_ATTRIBUTES) return false;
+    SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
+    HANDLE ready=CreateEventW(&sa,TRUE,FALSE,nullptr);
+    if(!ready) return false;
+    bool success=false;
+    if(ReplaceFileW(exe.c_str(),staged.c_str(),backupPath.c_str(),0,nullptr,nullptr)){
+        CloseHandle(guard);guard=nullptr;
+        STARTUPINFOW si{sizeof(si)}; PROCESS_INFORMATION pi{};
+        auto cmd=L"\""+exe+L"\" --updated "+to_wstring(ULONG_PTR(ready));
+        if(CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,TRUE,0,nullptr,nullptr,&si,&pi)){
+            HANDLE waits[]={pi.hProcess,ready};
+            DWORD state=WaitForMultipleObjects(2,waits,FALSE,15000);
+            success=state==WAIT_OBJECT_0+1 && WaitForSingleObject(pi.hProcess,500)==WAIT_TIMEOUT;
+            if(!success && WaitForSingleObject(pi.hProcess,0)==WAIT_TIMEOUT){
+                if(TerminateProcess(pi.hProcess,1)) WaitForSingleObject(pi.hProcess,3000);
+            }
+            CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+        }
+        if(!success){
+            guard=CreateMutexW(nullptr,FALSE,mutexName);
+            restoreBackup(exe);
+        }
+    } else if(GetFileAttributesW(exe.c_str())==INVALID_FILE_ATTRIBUTES) restoreBackup(exe);
+    CloseHandle(ready);
+    return success;
+}
+DWORD WINAPI swapWorker(void*){
+    updateOK=swapVersion();
+    return 0;
+}
+DWORD WINAPI updateWorker(void*) {
+    updateOK=false;
+    try {
+        Apartment apartment;
+        if(installing){
+            auto data=get(L"github.com",L"/zzirui321-rgb/DeskClock/releases/download/"+offer.tag+L"/"+package(offer.tag)+L".zip",8388608);
+            staged=stagePackage(offer,data);
+        } else offer=inspectRelease(object(L"api.github.com",L"/repos/zzirui321-rgb/DeskClock/releases/latest"));
+        updateOK=true;
+    }catch(...){}
+    return 0;
+}
+void notice(const wchar_t* text){
+    MessageBoxW(clockWindow,text,L"DeskClock",MB_OK|MB_ICONINFORMATION|MB_TOPMOST);
+}
+void startUpdate(bool user,bool install=false){
+    if(confirming || quitting) return;
+    if(updateThread){notifyUser|=user;return;}
+    DWORD now=DWORD(time(nullptr)), last=setting(L"LastCheck",0);
+    if(!user && (!autoUpdate || (last<=now && now-last<86400))) return;
+    installing=install;notifyUser=user;
+    if(install) offer=available;
+    updateThread=CreateThread(nullptr,0,updateWorker,nullptr,0,nullptr);
+    if(updateThread && !install) save(L"LastCheck",now);
+    if(!updateThread && user) notice(tr(L"无法启动更新检查。",L"Could not start update check."));
+}
+void offerUpdate(){
+    if(confirming || updateThread) return;
+    if(deadline){notice(tr(L"请在倒计时结束后更新。",L"Finish the countdown before updating."));return;}
+    auto notes=available.notes;
+    auto i=notes.find(chinese()?L"### 简体中文":L"### English");
+    if(i!=wstring::npos){i=notes.find(L'\n',i);if(i!=wstring::npos) notes=notes.substr(i+1);}
+    auto end=notes.find(L"\n###");
+    if(end!=wstring::npos) notes.resize(end);
+    while((i=notes.find(L"**"))!=wstring::npos) notes.erase(i,2);
+    auto text=L"DeskClock "+wstring(version)+L" → "+available.tag+L"  ·  "+to_wstring((available.bytes+1023)/1024)+L" KiB\n\n"+
+        notes.substr(0,540)+tr(L"\n\n下载、校验并重启时钟？",L"\n\nDownload, verify and restart DeskClock?");
+    confirming=true;
+    int choice=MessageBoxW(clockWindow,text.c_str(),L"DeskClock",MB_YESNO|MB_DEFBUTTON2|MB_ICONINFORMATION|MB_TOPMOST);
+    confirming=false;
+    if(choice==IDYES) startUpdate(true,true);
+}
+
+bool shouldHide() {
+    if (hideMode==Never) return false;
     HWND fg=GetForegroundWindow();
-    if (!fg || fg==clockWindow || fg==GetShellWindow()) return false;
+    if (!fg || fg==clockWindow || fg==GetShellWindow() || IsIconic(fg)) return false;
     HMONITOR clockMon=MonitorFromWindow(clockWindow,MONITOR_DEFAULTTONEAREST);
     if (MonitorFromWindow(fg,MONITOR_DEFAULTTONEAREST)!=clockMon) return false;
     wchar_t cls[64]{};
     GetClassNameW(fg,cls,64);
     if (!wcscmp(cls,L"Progman") || !wcscmp(cls,L"WorkerW")) return false;
+    if (hideMode==MaximizedOrFullscreen && IsZoomed(fg)) return true;
     QUERY_USER_NOTIFICATION_STATE state{};
     if (SUCCEEDED(SHQueryUserNotificationState(&state)) && (state==QUNS_RUNNING_D3D_FULL_SCREEN || state==QUNS_PRESENTATION_MODE)) return true;
     MONITORINFO mi{sizeof(mi)}; RECT r;
@@ -289,10 +603,18 @@ void weatherIcon(float x,float y,ID2D1SolidColorBrush* pen) {
         }
         if (weatherCode==45 || weatherCode==48) { line(3,18,17,18); line(6,21,14,21); }
         else if (weatherCode>=95) { line(11,16,8,19); line(8,19,12,19); line(12,19,9,22); }
-        else if (wet) for (float i:{6.f,10.f,14.f}) {
-            if ((weatherCode>=71 && weatherCode<=77) || weatherCode>=85)
-                target->FillEllipse({{i,19},1,1},pen);
-            else line(i,17,i-1,20);
+        else if ((weatherCode>=71 && weatherCode<=77) || weatherCode>=85) {
+            for (float i:{6.f,10.f,14.f}) target->FillEllipse({{i,19},1,1},pen);
+        } else if (wet) {
+            int count=weatherCode==65 || weatherCode==67 || weatherCode==82 ? 3 :
+                      weatherCode==63 || weatherCode==81 ? 2 : 1;
+            float opacity=pen->GetOpacity();
+            pen->SetOpacity(opacity*(.52f+.16f*count));
+            for (int i=0;i<count;++i) {
+                float start=10.5f+4.5f*(i-.5f*(count-1));
+                line(start,17,start-1.3f,19.5f+.7f*count);
+            }
+            pen->SetOpacity(opacity);
         }
     }
     target->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -503,7 +825,7 @@ void tick(bool force=false) {
     GetWindowRect(clockWindow,&r); GetCursorPos(&p);
     hovered=avoid && !moving && PtInRect(&r,p);
     if (now-lastFullscreen>=600 || force) {
-        hidden=manualHide || (autoHide && fullscreen());
+        hidden=manualHide || shouldHide();
         if (!hidden && !scaling) keepOnTop(r);
         lastFullscreen=now;
     }
@@ -668,6 +990,50 @@ void setScale(int next) {
     scaleFrom=scale; percent=next;
     scaling=GetTickCount64(); SetTimer(clockWindow,animate,16,nullptr);
 }
+bool finished(HANDLE& job) {
+    if(!job || WaitForSingleObject(job,0)!=WAIT_OBJECT_0) return false;
+    CloseHandle(job);job=nullptr;return true;
+}
+void finishJobs(){
+    if(quitting){
+        finished(weatherThread);finished(searchThread);finished(updateThread);
+        if(!weatherThread && !searchThread && !updateThread) DestroyWindow(clockWindow);
+        return;
+    }
+    if(finished(weatherThread)){
+        weatherCode=-1;
+        if(pending){pending=false;requestWeather();}
+        else if(weatherOn){
+            if(weather.fixed){storePlace(weather.place);nextFix=GetTickCount64()+21600000;}
+            if(condition(weather.code)){weatherCode=weather.code;temperature=weather.temp;}
+        }
+        tick(true);
+    }
+    if(finished(searchThread)) showResults(searchOK);
+    if(!finished(updateThread)) return;
+    if(installing){
+        if(swapping && updateOK){DestroyWindow(clockWindow);return;}
+        if(!swapping && updateOK && !deadline && !searchDialog){
+            swapping=true;
+            updateThread=CreateThread(nullptr,0,swapWorker,nullptr,0,nullptr);
+            if(updateThread) return;
+        }
+        swapping=installing=false;
+        if(!staged.empty()) {DeleteFileW(staged.c_str());staged.clear();}
+        if(recoveryFailed){notice((tr(L"自动恢复失败，请检查备份：",L"Restore failed. Check the backup at ")+backupPath).c_str());return;}
+        notice(tr(L"更新未完成，仍在运行原版。请检查网络、目录写入权限或手动下载。",
+            L"Update failed. The original is still running. Check connectivity and folder permissions or download manually."));
+    }else if(!updateOK){
+        if(notifyUser) notice(tr(L"无法获取版本信息，请稍后重试。",L"Update check failed. Try again later."));
+    }else{
+        available=offer;
+        if(notifyUser){
+            if(!available.tag.empty()) offerUpdate();
+            else notice(tr(L"当前已是最新版本。",L"DeskClock is up to date."));
+        }
+    }
+}
+
 void updateTip() {
     wcscpy_s(tray.szTip,tr(L"DeskClock · 单击隐藏/显示 · 双击移动",
         L"DeskClock · Click to hide/show · Double-click to move"));
@@ -683,6 +1049,7 @@ void menu() {
     if (GetSystemMetrics(SM_CMONITORS)>1) AppendMenuW(root,0,9,tr(L"移到下一块显示器",L"Move to next display"));
     HMENU timer=submenu(root,tr(L"倒计时",L"Countdown"));
     HMENU look=submenu(root,tr(L"外观",L"Appearance"));
+    HMENU city=submenu(root,tr(L"天气",L"Weather"));
     HMENU settings=submenu(root,tr(L"设置",L"Settings"));
     HMENU size=submenu(look,tr(L"尺寸",L"Size"));
     HMENU alpha=submenu(look,tr(L"透明度",L"Opacity"));
@@ -703,10 +1070,23 @@ void menu() {
     };
     AppendMenuW(look,MF_SEPARATOR,0,nullptr);
     option(look,2,tr(L"显示秒数",L"Show seconds"),seconds);
-    option(look,7,tr(L"显示天气",L"Show weather"),weatherOn);
+    option(city,7,tr(L"显示天气",L"Show weather"),weatherOn);
+    AppendMenuW(city,MF_SEPARATOR,0,nullptr);
     option(settings,3,tr(L"悬停避让",L"Fade on hover"),avoid);
-    option(settings,8,tr(L"全屏自动隐藏",L"Hide in full screen"),autoHide);
+    HMENU hide=submenu(settings,tr(L"自动隐藏",L"Auto-hide"));
+    AppendMenuW(hide,0,60,tr(L"关闭",L"Off"));
+    AppendMenuW(hide,0,61,tr(L"仅全屏",L"Full screen only"));
+    AppendMenuW(hide,0,62,tr(L"最大化或全屏",L"Maximized or full screen"));
+    CheckMenuRadioItem(hide,60,62,60+hideMode,MF_BYCOMMAND);
     option(settings,35,tr(L"整点提醒（静音）",L"Hourly reminder (silent)"),hourly);
+    wstring label=location.name.empty() ? (valid(location.lat/10000.,location.lon/10000.) ? coords(location) :
+        tr(L"尚未定位",L"Unknown location")) : location.name;
+    AppendMenuW(city,MF_GRAYED,0,label.c_str());
+    AppendMenuW(city,0,50,tr(L"自动定位（IP）",L"Automatic (IP)"));
+    AppendMenuW(city,searchThread?MF_GRAYED:0,51,tr(L"手动搜索…",L"Search manually…"));
+    CheckMenuRadioItem(city,50,51,manual?51:50,MF_BYCOMMAND);
+    AppendMenuW(city,weatherOn && !weatherThread?0:MF_GRAYED,52,weatherThread ?
+        tr(L"正在刷新…",L"Refreshing…") : tr(L"立即刷新",L"Refresh now"));
     option(settings,4,tr(L"开机自启",L"Start with Windows"),autostart());
     AppendMenuW(settings,MF_SEPARATOR,0,nullptr);
     HMENU languages=submenu(settings,tr(L"语言",L"Language"));
@@ -714,10 +1094,15 @@ void menu() {
     AppendMenuW(languages,0,41,L"简体中文");
     AppendMenuW(languages,0,42,L"English");
     CheckMenuRadioItem(languages,40,42,40+lang,MF_BYCOMMAND);
+    option(settings,53,tr(L"每天检查更新",L"Check daily for updates"),autoUpdate);
+    wstring updateLabel=available.tag.empty() ? tr(L"检查更新…",L"Check for updates…") :
+        tr(L"发现新版本 ",L"Update available: ")+available.tag;
+    if(updateThread) updateLabel=installing ? tr(L"正在更新…",L"Updating…") : tr(L"正在检查…",L"Checking…");
+    AppendMenuW(settings,updateThread?MF_GRAYED:0,54,updateLabel.c_str());
     AppendMenuW(settings,0,5,tr(L"重置位置",L"Reset position"));
     AppendMenuW(root,0,34,tr(L"使用说明",L"How to use"));
     AppendMenuW(root,MF_SEPARATOR,0,nullptr);
-    AppendMenuW(root,0,6,tr(L"退出",L"Exit"));
+    AppendMenuW(root,installing?MF_GRAYED:0,6,tr(L"退出",L"Exit"));
     POINT p; GetCursorPos(&p); SetForegroundWindow(clockWindow);
     UINT id=TrackPopupMenu(root,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,clockWindow,nullptr);
     DestroyMenu(root); PostMessageW(clockWindow,WM_NULL,0,0);
@@ -746,7 +1131,7 @@ void command(UINT id) {
         rememberPosition();
         break;
     case 6:
-        DestroyWindow(clockWindow);
+        SendMessageW(clockWindow,WM_CLOSE,0,0);
         break;
     case 10: case 11: case 12:
         setScale(sizes[id-10]); break;
@@ -754,7 +1139,8 @@ void command(UINT id) {
         weatherOn=!weatherOn; save(L"Weather",weatherOn); weatherCode=-1;
         if (weatherOn) requestWeather();
         tick(true); break;
-    case 8: autoHide=!autoHide; save(L"Fullscreen",autoHide); tick(true); break;
+    case 60: case 61: case 62:
+        hideMode=HideMode(id-60); save(L"Fullscreen",hideMode); tick(true); break;
     case 20: case 21: case 22: level=id-20; rememberPosition(); tick(); break;
     case 30: case 31: case 32:
         mode=id-30; deadline=GetTickCount64()+minutes[mode]*60000ULL; flash=0; tick(true); break;
@@ -764,20 +1150,34 @@ void command(UINT id) {
         lang=int(id)-40; save(L"Lang",lang);
         updateTip(); Shell_NotifyIconW(NIM_MODIFY,&tray);
         tick(true); break;
+    case 50:
+        if(manual) storePlace({});
+        manual=false;save(L"ManualLocation",0);
+        weatherCode=-1;requestWeather(true);tick(true);break;
+    case 51:
+        if(!searchThread && !searchDialog && DialogBoxW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(110),clockWindow,locationProc)==1){
+            weatherCode=-1;requestWeather(true);tick(true);
+        }
+        break;
+    case 52:requestWeather(true);break;
+    case 53:autoUpdate=!autoUpdate;save(L"AutoUpdate",autoUpdate);if(autoUpdate) startUpdate(false);break;
+    case 54:if(!available.tag.empty()) offerUpdate();else startUpdate(true);break;
     case 34:
         MessageBoxW(clockWindow,tr(
             L"单击托盘图标隐藏或显示时钟。右键打开菜单，在「外观」调整尺寸、透明度、秒数和天气。\n\n"
             L"双击托盘图标解锁或锁定。解锁后滚轮缩放（65%–165%），拖动松手即锁定。\n\n"
             L"多屏使用时，每块屏幕分别记住位置、缩放和透明度。\n\n"
-            L"「设置」可切换悬停避让、同屏全屏隐藏、开机自启和语言。\n\n"
+            L"「设置 → 自动隐藏」仅作用于同屏前台窗口，可选仅全屏、最大化或全屏，或关闭。\n\n"
             L"整点提醒静音轻闪两次。倒计时结束时轻闪三次。\n\n"
-            L"天气由 Open-Meteo 提供，GeoJS 或 ipwho.is 根据公网 IP 估算位置。",
+            L"「天气」可按 IP 自动定位或手动搜索。小雨、中雨、大雨分别显示一、二、三道雨线。\n\n"
+            L"设置中可关闭每天检查更新。只有确认后才会下载并重启。",
             L"Click the tray icon to hide or show the clock. Right-click for settings and appearance.\n\n"
             L"Double-click to unlock or lock. Scroll to resize (65%–165%). Drag and release to lock.\n\n"
             L"Each display remembers its own position, size and opacity.\n\n"
-            L"Settings controls hover fading, full-screen hiding on the same display, startup and language.\n\n"
+            L"Settings → Auto-hide applies to the foreground window on the same display. Choose full screen only, maximized or full screen, or off.\n\n"
             L"The clock pulses twice on the hour and three times when a countdown ends. Both are silent.\n\n"
-            L"Weather by Open-Meteo. GeoJS or ipwho.is estimates your location from your public IP."),
+            L"Choose IP lookup or manual search in Weather. One, two or three strokes show light, moderate or heavy rain.\n\n"
+            L"Disable daily update checks in Settings. Downloads and restarts require confirmation."),
             tr(L"DeskClock · 使用说明",L"DeskClock · How to use"),MB_OK|MB_ICONINFORMATION|MB_TOPMOST);
         break;
     }
@@ -795,6 +1195,10 @@ void addTrayIcon() {
 }
 
 LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
+    if(quitting || swapping){
+        if(msg==WM_TIMER && wp==poll) finishJobs();
+        if(msg==WM_TIMER || msg==WM_CLOSE || msg==trayMsg || msg==WM_COMMAND) return 0;
+    }
     if (trayRestart && msg==trayRestart) { addTrayIcon(); return 0; }
     switch (msg) {
     case WM_COMMAND: command(LOWORD(wp)); return 0;
@@ -808,12 +1212,6 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
             moveMode(!moving);
         }
         return 0;
-    case weatherMsg:
-        fetching=false; weatherCode=-1;
-        if (weatherOn && wp && wp<=100 && condition(int(wp)-1)) {
-            weatherCode=int(wp)-1; temperature=int(lp);
-        }
-        tick(true); return 0;
     case resizeMsg:
         // A weather update can arrive while the clock is unlocked.
         place(moving ? position() : layoutAnchor);
@@ -836,7 +1234,8 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
             return 0;
         }
         if (wp==weatherTimer) { requestWeather(); return 0; }
-        if (wp==poll) tick();
+        if (wp==updateTimer) { SetTimer(w,updateTimer,3600000,nullptr); startUpdate(false); return 0; }
+        if (wp==poll) {tick();finishJobs();}
         else if (wp==animate && placed) {
             if (scaling) stepScale(GetTickCount64()); else present(GetTickCount64());
         }
@@ -865,23 +1264,35 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
         else rememberPosition();
         return 0;
     }
+    case WM_CLOSE:
+        if(installing || confirming || searchDialog) return 0;
+        quitting=true; ShowWindow(w,SW_HIDE);finishJobs();return 0;
     case WM_DESTROY:
         Shell_NotifyIconW(NIM_DELETE,&tray); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(w,msg,wp,lp);
 }
 
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int) {
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    HANDLE guard=CreateMutexW(nullptr,FALSE,L"Local\\LightDeskClock.Singleton");
+    guard=CreateMutexW(nullptr,FALSE,mutexName);
     if (!guard || GetLastError()==ERROR_ALREADY_EXISTS) return 0;
+    // Keep WinRT and its cached JSON factory alive between short-lived workers.
+    Apartment runtime(winrt::apartment_type::single_threaded);
     lang=int(setting(L"Lang",0));
     if (lang<0 || lang>2) lang=0;
     if (!initType()) return 1;
+    manual=setting(L"ManualLocation",0)!=0;
+    location.lat=int(setting(L"Lat",INT_MAX));location.lon=int(setting(L"Lon",INT_MAX));
+    wchar_t city[128]{};DWORD bytes=sizeof(city);
+    if(RegGetValueW(HKEY_CURRENT_USER,prefs,L"City",RRF_RT_REG_SZ,nullptr,city,&bytes)==ERROR_SUCCESS) location.name=city;
+    autoUpdate=setting(L"AutoUpdate",1)!=0;
     percent=int(clamp(setting(L"Scale",sizes[std::min(2UL,setting(L"Size",1))]),65UL,165UL)); scale=percent/100.f;
     level=int(std::min(2UL,setting(L"Opacity",0)));
     hourly=setting(L"Hourly",1)!=0;
-    weatherOn=setting(L"Weather",1)!=0; autoHide=setting(L"Fullscreen",1)!=0;
+    weatherOn=setting(L"Weather",1)!=0;
+    DWORD hide=setting(L"Fullscreen",FullscreenOnly);
+    if (hide<=MaximizedOrFullscreen) hideMode=HideMode(hide);
     seconds=setting(L"Seconds",0)!=0; avoid=setting(L"Avoid",1)!=0;
     WNDCLASSW wc{};
     wc.lpfnWndProc=proc; wc.hInstance=instance; wc.lpszClassName=L"LightDeskClock.Local";
@@ -907,11 +1318,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int) {
     trayRestart=RegisterWindowMessageW(L"TaskbarCreated"); addTrayIcon();
     ShowWindow(clockWindow,SW_SHOWNOACTIVATE); SetTimer(clockWindow,poll,150,nullptr);
     requestWeather(); SetTimer(clockWindow,weatherTimer,30*60*1000,nullptr);
+    SetTimer(clockWindow,updateTimer,15000,nullptr);
+    if(!wcsncmp(args,L"--updated ",10)){
+        HANDLE ready=reinterpret_cast<HANDLE>(_wcstoui64(args+10,nullptr,10));
+        DWORD flags=0;
+        if(GetHandleInformation(ready,&flags) && (flags&HANDLE_FLAG_INHERIT)){SetEvent(ready);CloseHandle(ready);}
+    }
     MSG msg{};
     while (GetMessageW(&msg,nullptr,0,0)>0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    CloseHandle(guard);
+    if(guard) CloseHandle(guard);
     return 0;
 }
