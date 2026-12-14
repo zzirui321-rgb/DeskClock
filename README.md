@@ -1,19 +1,19 @@
 <p align="center"><img src="assets/icon.png" width="72" alt=""></p>
 <h1 align="center">DeskClock</h1>
 <p align="center">A Windows clock you can click right through.</p>
-<p align="center"><b>v1.1.3</b>　·　Windows x64　·　318.5 KiB　·　MIT　·　<a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><b>v1.1.4</b>　·　Windows x64　·　324.5 KiB　·　MIT　·　<a href="README.zh-CN.md">简体中文</a></p>
 
-<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.1.3/DeskClock-v1.1.3-win-x64.zip"><b>Download for Windows x64</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.1.3">Release notes</a></p>
+<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.1.4/DeskClock-v1.1.4-win-x64.zip"><b>Download for Windows x64</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.1.4">Release notes</a></p>
 
 [![DeskClock on light and dark backgrounds, switching to a focus timer and a Chinese date](assets/demo.gif)](https://zzirui321-rgb.github.io/DeskClock/?lang=en#film)
 
 <p align="center"><a href="https://zzirui321-rgb.github.io/DeskClock/?lang=en#film"><b>▶ Watch the film</b></a>　·　0:36　·　v1.0 film · Music only　·　<a href="https://zzirui321-rgb.github.io/DeskClock/?lang=en">Visit the website</a></p>
 
-## New in v1.1.3
+## New in v1.1.4
 
-- **See your version**　Right-click the tray icon. The installed version appears beside Check for updates, even offline.
-- **When an update is available**　The menu shows the installed and new versions side by side. Select the item to review the notes and download size before confirming.
-- **Upgrading from v1.1.2**　Use Settings → Check for updates in the old version. After upgrading, manual checks move to the main tray menu. The daily check toggle stays in Settings.
+- **A clock on every display.** Right-click the tray icon and enable Settings → Show on all displays. The default is still one clock. All displays share one tray icon, weather feed and countdown.
+- **Keep one rollback copy.** Starting with v1.1.4, the updater records the backup it creates. After the next successful update, it removes the previous recorded copy only if its file ID and contents still match. Untracked, modified or locked backups stay in place.
+- **Upgrading from v1.1.3?** Right-click the tray icon, choose Check for updates and confirm. On v1.1.2, look under Settings.
 
 ## Quick settings
 
@@ -25,7 +25,7 @@
 
 ## First minute
 
-Extract **DeskClock-v1.1.3-win-x64.zip** and run **DeskClock.exe**. The clock appears above your windows. You can click a browser tab or select text right through it. Look for the clock icon in the Windows notification area, including the hidden icons menu.
+Extract **DeskClock-v1.1.4-win-x64.zip** and run **DeskClock.exe**. The clock appears above your windows. You can click a browser tab or select text right through it. Look for the clock icon in the Windows notification area, including the hidden icons menu.
 
 **Weather is on by default** and uses IP-based location at first launch. To start offline, [disable weather and update checks before opening the app](PRIVACY.md#english).
 
@@ -40,7 +40,7 @@ A single click waits for your Windows double-click interval. The clock starts vi
 ## Make it yours
 
 - **From daylight to dark mode.** The digits pick up a subtle tint from the window behind them. Hover to fade the clock. Enable seconds for a smaller, baseline-aligned readout.
-- **One clock, two desks.** Move the clock to another display and set its size, opacity and position there. Each display remembers its settings. Full-screen video on another monitor leaves your clock visible.
+- **Arrange each clock separately.** Double-click the tray icon to unlock. Drag a clock or scroll over it to resize it. Releasing a drag locks all clocks. Tray size and opacity presets apply to all displays. A full-screen video on one display leaves the other clocks visible.
 - **Time a break.** Pick 25, 10 or 5 minutes. The date line becomes a countdown and the clock pulses three times at zero. The optional hourly reminder pulses twice, silently.
 - **Choose your language.** Settings → Language switches between the system default, 简体中文 and English.
 

@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <vector>
+#include <list>
 #define WINRT_LEAN_AND_MEAN
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Json.h>
@@ -26,8 +27,8 @@ using std::clamp;
 constexpr wchar_t prefs[] = L"Software\\DeskClock";
 constexpr wchar_t runKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr UINT trayMsg = WM_APP + 1;
-constexpr UINT clickTimer=4;
-bool manualHide, skipRelease;
+constexpr UINT clickTimer=4,displayTimer=6;
+bool manualHide, skipRelease, allDisplays, moving;
 constexpr UINT poll = 1, animate = 2;
 constexpr int sizes[]={80,100,125}, minutes[]={25,10,5};
 constexpr float levels[]={1.f,.80f,.55f};
@@ -41,25 +42,14 @@ const wchar_t* timerName(int i) {
 constexpr UINT weatherTimer=3, resizeMsg=WM_APP+3;
 HWND clockWindow;
 NOTIFYICONDATAW tray{sizeof(tray)};
-UINT trayRestart, dpi = 96;
-int percent=100, level, stamp=-1, captionWidth, wheelDelta, mode, remaining=-1;
-bool weatherOn, hidden;
+UINT trayRestart;
+int mode,remaining=-1;
+bool weatherOn,seconds,avoid=true;
+ULONGLONG deadline,flash;
 enum HideMode : DWORD { Never, FullscreenOnly, MaximizedOrFullscreen };
 HideMode hideMode=FullscreenOnly;
 int weatherCode=-1, temperature;
 bool hourly;
-ULONGLONG chime, minuteFade;
-std::vector<BYTE> oldGlyph, oldHalo;
-int previousHour=-1;
-ULONGLONG deadline, flash, lastFullscreen;
-bool seconds, avoid = true, moving, placed, dark, hovered;
-float scale, scaleFrom;
-ULONGLONG scaling;
-POINT scaleCenter;
-POINT layoutAnchor;
-int canvasWidth() { return std::max(seconds ? 210 : 184,captionWidth); }
-ULONGLONG lastSample;
-
 DWORD setting(const wchar_t* name, DWORD fallback) {
     DWORD bytes = sizeof(fallback), value;
     return RegGetValueW(HKEY_CURRENT_USER,prefs,name,RRF_RT_REG_DWORD,nullptr,&value,&bytes)
@@ -99,7 +89,7 @@ const wchar_t* condition(int code) {
 using std::wstring;
 using std::to_wstring;
 namespace json=winrt::Windows::Data::Json;
-constexpr wchar_t version[]=L"v1.1.3";
+constexpr wchar_t version[]=L"v1.1.4";
 constexpr UINT updateTimer=5;
 HANDLE guard;
 constexpr wchar_t mutexName[]=L"Local\\LightDeskClock.Singleton";
@@ -393,6 +383,53 @@ wstring stagePackage(const Release& r,std::string& zip){
 }
 bool recoveryFailed=false;
 wstring backupPath;
+// Track only backups created by this updater. A matching filename alone is not ownership.
+struct Backup {
+    wchar_t tag[24]{};
+    DWORD index{};
+    FILE_ID_INFO id{};
+    BYTE digest[32]{};
+};
+bool identifyBackup(HANDLE file,Backup& b){
+    BY_HANDLE_FILE_INFORMATION info{};
+    if(!GetFileInformationByHandle(file,&info) || info.nNumberOfLinks!=1 ||
+       (info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT) || info.nFileSizeHigh ||
+       !info.nFileSizeLow || info.nFileSizeLow>8388608 ||
+       !GetFileInformationByHandleEx(file,FileIdInfo,&b.id,sizeof(b.id))) return false;
+    std::vector<BYTE> data(info.nFileSizeLow);
+    DWORD read{};
+    return ReadFile(file,data.data(),info.nFileSizeLow,&read,nullptr) && read==info.nFileSizeLow &&
+        BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,data.data(),read,b.digest,sizeof(b.digest))==0;
+}
+wstring backupName(const wstring& exe,const Backup& b){
+    return exe+L"."+b.tag+L".bak"+(b.index ? L"."+to_wstring(b.index) : L"");
+}
+void retainBackup(const wstring& exe,Backup& current){
+    HANDLE f=CreateFileW(backupPath.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(f==INVALID_HANDLE_VALUE) return;
+    bool ok=identifyBackup(f,current);
+    CloseHandle(f);
+    if(!ok) return;
+    Backup old{};
+    DWORD bytes=sizeof(old);
+    const auto key=L"Backup:"+exe;
+    bool known=RegGetValueW(HKEY_CURRENT_USER,prefs,key.c_str(),RRF_RT_REG_BINARY,nullptr,&old,&bytes)==ERROR_SUCCESS;
+    if(RegSetKeyValueW(HKEY_CURRENT_USER,prefs,key.c_str(),REG_BINARY,&current,sizeof(current))!=ERROR_SUCCESS ||
+       !known || bytes!=sizeof(old) || old.tag[_countof(old.tag)-1] || !versionNumber(old.tag)) return;
+    auto path=backupName(exe,old);
+    if(path==backupPath) return;
+    f=CreateFileW(path.c_str(),GENERIC_READ|DELETE,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(f==INVALID_HANDLE_VALUE) return;
+    Backup actual{};
+    if(identifyBackup(f,actual) && !memcmp(&old.id,&actual.id,sizeof(old.id)) &&
+       !memcmp(old.digest,actual.digest,sizeof(old.digest))){
+        FILE_DISPOSITION_INFO remove{TRUE};
+        SetFileInformationByHandle(f,FileDispositionInfo,&remove,sizeof(remove));
+    }
+    CloseHandle(f);
+}
 bool restoreBackup(const wstring& exe){
     if(MoveFileExW(backupPath.c_str(),exe.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) return true;
     recoveryFailed=true;
@@ -401,10 +438,13 @@ bool restoreBackup(const wstring& exe){
 bool swapVersion(){
     auto exe=exePath();
     if(exe.empty() || staged.empty()) return false;
-    const auto base=exe+L"."+version+L".bak";
-    backupPath=base;
-    for(unsigned n=1;GetFileAttributesW(backupPath.c_str())!=INVALID_FILE_ATTRIBUTES;++n)
-        backupPath=base+L"."+to_wstring(n);
+    Backup current{};
+    wcscpy_s(current.tag,version);
+    backupPath=backupName(exe,current);
+    while(GetFileAttributesW(backupPath.c_str())!=INVALID_FILE_ATTRIBUTES){
+        ++current.index;
+        backupPath=backupName(exe,current);
+    }
     if(GetLastError()!=ERROR_FILE_NOT_FOUND) return false;
     SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
     HANDLE ready=CreateEventW(&sa,TRUE,FALSE,nullptr);
@@ -429,6 +469,8 @@ bool swapVersion(){
         }
     } else if(GetFileAttributesW(exe.c_str())==INVALID_FILE_ATTRIBUTES) restoreBackup(exe);
     CloseHandle(ready);
+    // Cleanup is best-effort and must never undo a successful handoff.
+    if(success) try { retainBackup(exe,current); } catch(const std::bad_alloc&) {}
     return success;
 }
 DWORD WINAPI swapWorker(void*){
@@ -478,11 +520,11 @@ void offerUpdate(){
     if(choice==IDYES) startUpdate(true,true);
 }
 
-bool shouldHide() {
+bool shouldHide(HWND hwnd) {
     if (hideMode==Never) return false;
     HWND fg=GetForegroundWindow();
-    if (!fg || fg==clockWindow || fg==GetShellWindow() || IsIconic(fg)) return false;
-    HMONITOR clockMon=MonitorFromWindow(clockWindow,MONITOR_DEFAULTTONEAREST);
+    if (!fg || fg==hwnd || fg==GetShellWindow() || IsIconic(fg)) return false;
+    HMONITOR clockMon=MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
     if (MonitorFromWindow(fg,MONITOR_DEFAULTTONEAREST)!=clockMon) return false;
     wchar_t cls[64]{};
     GetClassNameW(fg,cls,64);
@@ -522,11 +564,9 @@ struct Surface {
         if (bitmap) { SelectObject(dc,original); DeleteObject(bitmap); }
         DeleteDC(dc);
     }
-} frame, sample;
-std::vector<BYTE> glyph, halo, panelFill, panelEdge;
+};
 ComPtr<ID2D1Factory> factory;
 ComPtr<IDWriteFactory> writeFactory;
-ComPtr<ID2D1DCRenderTarget> target;
 ComPtr<IDWriteTypography> tabular;
 const wchar_t* family = L"Segoe UI";
 
@@ -559,6 +599,36 @@ struct Run {
         return true;
     }
 };
+
+struct Fade {
+    float from{},to{};
+    ULONGLONG start{};
+    float value(ULONGLONG now) const {
+        float t=std::min(1.f,float(now-start)/240);
+        return from+(to-from)*t*t*(3-2*t);
+    }
+    void aim(HWND hwnd,float next,ULONGLONG now) {
+        if (next==to) return;
+        from=value(now); to=next; start=now;
+        SetTimer(hwnd,animate,16,nullptr);
+    }
+    bool active(ULONGLONG now) const { return now-start<240 && from!=to; }
+};
+
+struct Clock {
+HWND hwnd{};
+HMONITOR activeScreen{};
+UINT dpi=96;
+int percent=100,level{},stamp=-1,captionWidth{},wheelDelta{},previousHour=-1;
+bool hidden{},placed{},dark{},hovered{};
+ULONGLONG chime{},minuteFade{},lastFullscreen{},scaling{},lastSample{};
+float scale=1,scaleFrom{};
+POINT scaleCenter{},layoutAnchor{};
+Surface frame,sample;
+ComPtr<ID2D1DCRenderTarget> target;
+std::vector<BYTE> glyph,halo,panelFill,panelEdge,oldGlyph,oldHalo;
+Fade theme,opacity{1,1},tint[3];
+int canvasWidth() const { return std::max(seconds ? 210 : 184,captionWidth); }
 
 // Sliding box filters use a constant number of operations per pixel at every DPI.
 void blurAxis(const std::vector<BYTE>& src,std::vector<BYTE>& dst,int radius,bool vertical) {
@@ -607,13 +677,13 @@ void weatherIcon(float x,float y,ID2D1SolidColorBrush* pen) {
         } else if (wet) {
             int count=weatherCode==65 || weatherCode==67 || weatherCode==82 ? 3 :
                       weatherCode==63 || weatherCode==81 ? 2 : 1;
-            float opacity=pen->GetOpacity();
-            pen->SetOpacity(opacity*(.52f+.16f*count));
+            float penAlpha=pen->GetOpacity();
+            pen->SetOpacity(penAlpha*(.52f+.16f*count));
             for (int i=0;i<count;++i) {
                 float start=10.5f+4.5f*(i-.5f*(count-1));
                 line(start,17,start-1.3f,19.5f+.7f*count);
             }
-            pen->SetOpacity(opacity);
+            pen->SetOpacity(penAlpha);
         }
     }
     target->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -661,7 +731,7 @@ bool rasterize(const SYSTEMTIME& t) {
     float row=calendar.width+(showWeather ? 44+temperatureRun.width : 0);
     int oldWidth=canvasWidth();
     if (!moving) captionWidth=int(std::ceil(row))+32;
-    if (canvasWidth()!=oldWidth) PostMessageW(clockWindow,resizeMsg,0,0);
+    if (canvasWidth()!=oldWidth) PostMessageW(hwnd,resizeMsg,0,0);
     target->BeginDraw();
     target->Clear(D2D1::ColorF(0,0,0,0));
     auto draw=[&](Run& run,float x,float y) {
@@ -696,24 +766,9 @@ bool rasterize(const SYSTEMTIME& t) {
     blurAxis(temp,halo,radius,true);
     BYTE peak=*std::max_element(halo.begin(),halo.end());
     if (peak) for (auto& v:halo) v=static_cast<BYTE>(255*v/peak);
-    SetWindowTextW(clockWindow,title);
+    SetWindowTextW(hwnd,title);
     return true;
 }
-
-struct Fade {
-    float from{},to{};
-    ULONGLONG start{};
-    float value(ULONGLONG now) const {
-        float t=std::min(1.f,float(now-start)/240);
-        return from+(to-from)*t*t*(3-2*t);
-    }
-    void aim(float next,ULONGLONG now) {
-        if (next==to) return;
-        from=value(now); to=next; start=now;
-        SetTimer(clockWindow,animate,16,nullptr);
-    }
-    bool active(ULONGLONG now) const { return now-start<240 && from!=to; }
-} theme, opacity{1,1}, tint[3];
 
 void present(ULONGLONG now) {
     float mix=theme.value(now), visibility=opacity.value(now);
@@ -756,8 +811,8 @@ void present(ULONGLONG now) {
     }
     SIZE size{frame.w,frame.h}; POINT src{};
     BLENDFUNCTION blend{AC_SRC_OVER,0,BYTE(std::lround(255*visibility)),AC_SRC_ALPHA};
-    UpdateLayeredWindow(clockWindow,nullptr,nullptr,&size,frame.dc,&src,0,&blend,ULW_ALPHA);
-    if (!scaling && !flash && !chime && !minuteFade && !coloring && !theme.active(now) && !opacity.active(now)) KillTimer(clockWindow,animate);
+    UpdateLayeredWindow(hwnd,nullptr,nullptr,&size,frame.dc,&src,0,&blend,ULW_ALPHA);
+    if (!scaling && !flash && !chime && !minuteFade && !coloring && !theme.active(now) && !opacity.active(now)) KillTimer(hwnd,animate);
 }
 
 void detectTheme(const RECT& r,ULONGLONG now) {
@@ -788,20 +843,21 @@ void detectTheme(const RECT& r,ULONGLONG now) {
     for (int i=0;i<3;++i) {
         float offset=clamp((channels[i]-sum)*.18f/count,-17.f,12.f);
         if (!lastSample) tint[i].from=tint[i].to=offset;
-        else if (std::abs(tint[i].to-offset)>2) tint[i].aim(offset,now);
+        else if (std::abs(tint[i].to-offset)>2) tint[i].aim(hwnd,offset,now);
     }
     lastSample=now;
-    theme.aim(dark ? 1.f : 0.f,now);
+    theme.aim(hwnd,dark ? 1.f : 0.f,now);
 }
 
 void keepOnTop(const RECT& clock) {
-    if (!IsWindowVisible(clockWindow)) return;
-    if (GetWindowLongPtrW(clockWindow,GWL_EXSTYLE)&WS_EX_TOPMOST) {
+    if (!IsWindowVisible(hwnd)) return;
+    if (GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST) {
         // Transparent layered windows are skipped by WindowFromPoint.
-        HWND above=clockWindow;
+        HWND above=hwnd;
         for (;;) {
             above=GetWindow(above,GW_HWNDPREV);
             if (!above) return;
+            if (GetWindowThreadProcessId(above,nullptr)==GetCurrentThreadId()) continue;
             RECT r, overlap;
             if (!IsWindowVisible(above) || IsIconic(above) || GetWindow(above,GW_OWNER)==clockWindow ||
                 !GetWindowRect(above,&r) || !IntersectRect(&overlap,&r,&clock)) continue;
@@ -813,7 +869,7 @@ void keepOnTop(const RECT& clock) {
             if (!cloaked) break;
         }
     }
-    SetWindowPos(clockWindow,HWND_TOPMOST,0,0,0,0,
+    SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,
         SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
 }
 
@@ -821,33 +877,27 @@ void tick(bool force=false) {
     if (!placed) return;
     ULONGLONG now=GetTickCount64();
     RECT r; POINT p;
-    GetWindowRect(clockWindow,&r); GetCursorPos(&p);
+    GetWindowRect(hwnd,&r); GetCursorPos(&p);
     hovered=avoid && !moving && PtInRect(&r,p);
     if (now-lastFullscreen>=600 || force) {
-        hidden=manualHide || shouldHide();
+        hidden=manualHide || shouldHide(hwnd);
         if (!hidden && !scaling) keepOnTop(r);
         lastFullscreen=now;
     }
-    opacity.aim(hidden ? 0.f : hovered ? std::min(levels[level],.18f) : levels[level],now);
-    if (deadline) {
-        int left=deadline>now ? int((deadline-now+999)/1000) : 0;
-        force|=left!=remaining; remaining=left;
-        if (!left) { deadline=0; flash=now; SetTimer(clockWindow,animate,16,nullptr); }
-    }
-    if (flash && now-flash>=2000) { flash=0; force=true; }
+    opacity.aim(hwnd,hidden ? 0.f : hovered ? std::min(levels[level],.18f) : levels[level],now);
     if (!moving && (!lastSample || now-lastSample>=900)) detectTheme(r,now);
     SYSTEMTIME t; GetLocalTime(&t);
     if (hourly && previousHour>=0 && t.wHour!=previousHour && !t.wMinute && t.wSecond<2 &&
         !hidden && !flash && !deadline && !moving) {
         chime=now;
-        SetTimer(clockWindow,animate,16,nullptr);
+        SetTimer(hwnd,animate,16,nullptr);
     }
     previousHour=t.wHour;
     int key=((t.wDay*24+t.wHour)*60+t.wMinute)*60+(seconds?t.wSecond:0);
     if (!force && !hidden && stamp>=0 && key/60!=stamp/60) {
         oldGlyph=glyph; oldHalo=halo;
         minuteFade=now;
-        SetTimer(clockWindow,animate,16,nullptr);
+        SetTimer(hwnd,animate,16,nullptr);
     }
     if ((force || key!=stamp) && rasterize(t)) { stamp=key; present(now); }
 }
@@ -856,7 +906,8 @@ void tick(bool force=false) {
 LONG inset(float dip) { return LONG(std::lround(dip*scale*dpi/96)); }
 void fitToScreen(RECT& r) {
     MONITORINFO info{sizeof(info)};
-    if (!GetMonitorInfoW(MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST),&info)) return;
+    HMONITOR screen=allDisplays && activeScreen ? activeScreen : MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST);
+    if (!GetMonitorInfoW(screen,&info)) return;
     RECT limit=info.rcMonitor;
     InflateRect(&limit,inset(11),inset(10));
     LONG x=clamp(r.left,limit.left,std::max(limit.left,limit.right-(r.right-r.left)));
@@ -888,8 +939,8 @@ void place(POINT pos,bool keepCenter=false) {
         panelFill[y*w+x]=BYTE(255*fill);
         panelEdge[y*w+x]=BYTE(255*(fill-clamp(distance-1,0.f,1.f)));
     }
-    SetWindowPos(clockWindow,nullptr,pos.x,pos.y,w,h,SWP_NOACTIVATE|SWP_NOZORDER);
-    UINT actualDpi=GetDpiForWindow(clockWindow);
+    SetWindowPos(hwnd,nullptr,pos.x,pos.y,w,h,SWP_NOACTIVATE|SWP_NOZORDER);
+    UINT actualDpi=GetDpiForWindow(hwnd);
     if (actualDpi && actualDpi!=dpiAtLayout) {
         dpi=actualDpi;
         place(requested,keepCenter);
@@ -898,13 +949,14 @@ void place(POINT pos,bool keepCenter=false) {
     placed=true;
     tick(true);
 }
-POINT position() { RECT r; GetWindowRect(clockWindow,&r); return {r.left,r.top}; }
+POINT position() { RECT r; GetWindowRect(hwnd,&r); return {r.left,r.top}; }
 POINT home() {
-    RECT work; SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
+    MONITORINFO mi{sizeof(mi)};
+    if(!GetMonitorInfoW(activeScreen,&mi)) SystemParametersInfoW(SPI_GETWORKAREA,0,&mi.rcWork,0);
+    RECT work=mi.rcWork;
     return {work.right-16-MulDiv(canvasWidth(),int(dpi*scale),96),work.top+MulDiv(48,dpi,96)};
 }
 struct ScreenPrefs { LONG x,y; int zoom,opacity; };
-HMONITOR activeScreen;
 bool screenProfile(HMONITOR screen,POINT& pos,bool write) {
     MONITORINFOEXW info{};
     info.cbSize=sizeof(info);
@@ -927,13 +979,14 @@ bool screenProfile(HMONITOR screen,POINT& pos,bool write) {
 void rememberPosition() {
     POINT p=position();
     layoutAnchor=p;
-    activeScreen=MonitorFromWindow(clockWindow,MONITOR_DEFAULTTONEAREST);
+    activeScreen=MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
     screenProfile(activeScreen,p,true);
-    save(L"X",p.x); save(L"Y",p.y);
+    if(hwnd==clockWindow){save(L"X",p.x); save(L"Y",p.y);}
 }
 void switchScreen(HMONITOR screen,bool dropped=false) {
     MONITORINFO info{sizeof(info)};
     if (!GetMonitorInfoW(screen,&info)) return;
+    activeScreen=screen;
     POINT pos=position(), saved{};
     bool known=screenProfile(screen,saved,false);
     scaling=0; scale=percent/100.f;
@@ -951,26 +1004,9 @@ void switchScreen(HMONITOR screen,bool dropped=false) {
     place(pos);
     rememberPosition();
 }
-void nextMonitor() {
-    std::vector<HMONITOR> screens;
-    EnumDisplayMonitors(nullptr,nullptr,[](HMONITOR m,HDC,LPRECT,LPARAM data)->BOOL {
-        reinterpret_cast<std::vector<HMONITOR>*>(data)->push_back(m);
-        return TRUE;
-    },reinterpret_cast<LPARAM>(&screens));
-    auto it=std::find(screens.begin(),screens.end(),MonitorFromWindow(clockWindow,MONITOR_DEFAULTTONEAREST));
-    if (screens.size()<2 || it==screens.end()) return;
-    if (++it==screens.end()) it=screens.begin();
-    rememberPosition();
-    switchScreen(*it);
-}
-void moveMode(bool enable) {
-    if (enable && manualHide) {
-        manualHide=false;
-        ShowWindow(clockWindow,SW_SHOWNOACTIVATE);
-    }
-    moving=enable;
-    auto style=GetWindowLongPtrW(clockWindow,GWL_EXSTYLE);
-    SetWindowLongPtrW(clockWindow,GWL_EXSTYLE,enable ? style&~WS_EX_TRANSPARENT : style|WS_EX_TRANSPARENT);
+void setMoving(bool enable) {
+    auto style=GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
+    SetWindowLongPtrW(hwnd,GWL_EXSTYLE,enable ? style&~WS_EX_TRANSPARENT : style|WS_EX_TRANSPARENT);
     tick(true);
 }
 void stepScale(ULONGLONG now) {
@@ -984,10 +1020,80 @@ void stepScale(ULONGLONG now) {
 void setScale(int next) {
     next=clamp(next,65,165);
     if (next==percent) return;
-    RECT r; GetWindowRect(clockWindow,&r);
+    RECT r; GetWindowRect(hwnd,&r);
     if (!scaling) scaleCenter={r.left+(r.right-r.left)/2,r.top+(r.bottom-r.top)/2};
     scaleFrom=scale; percent=next;
-    scaling=GetTickCount64(); SetTimer(clockWindow,animate,16,nullptr);
+    scaling=GetTickCount64(); SetTimer(hwnd,animate,16,nullptr);
+}
+bool create(POINT pos) {
+    DWORD style=WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_LAYERED|WS_EX_NOACTIVATE;
+    hwnd=CreateWindowExW(style|(moving?0:WS_EX_TRANSPARENT),L"LightDeskClock.Local",L"DeskClock",
+        WS_POPUP,pos.x,pos.y,inset(184),inset(106),nullptr,nullptr,GetModuleHandleW(nullptr),this);
+    if(!hwnd) return false;
+    dpi=GetDpiForWindow(hwnd);
+    activeScreen=MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
+    return true;
+}
+LRESULT dispatch(HWND w,UINT msg,WPARAM wp,LPARAM lp);
+};
+
+std::list<Clock> clocks(1);
+Clock& primary=clocks.front();
+void tick(bool force=false) {
+    ULONGLONG now=GetTickCount64();
+    if (deadline) {
+        int left=deadline>now ? int((deadline-now+999)/1000) : 0;
+        force|=left!=remaining; remaining=left;
+        if (!left) { deadline=0; flash=now; for(auto& c:clocks) SetTimer(c.hwnd,animate,16,nullptr); }
+    }
+    if (flash && now-flash>=2000) { flash=0; force=true; }
+    for(auto& c:clocks) c.tick(force);
+}
+void moveMode(bool enable) {
+    moving=enable;
+    if(enable) manualHide=false;
+    for(auto& c:clocks){
+        if(enable) ShowWindow(c.hwnd,SW_SHOWNOACTIVATE);
+        c.setMoving(enable);
+    }
+}
+std::vector<HMONITOR> monitors() {
+    std::vector<HMONITOR> screens;
+    EnumDisplayMonitors(nullptr,nullptr,[](HMONITOR m,HDC,LPRECT,LPARAM data)->BOOL {
+        reinterpret_cast<std::vector<HMONITOR>*>(data)->push_back(m);
+        return TRUE;
+    },reinterpret_cast<LPARAM>(&screens));
+    return screens;
+}
+void nextMonitor() {
+    auto screens=monitors();
+    auto it=std::find(screens.begin(),screens.end(),primary.activeScreen);
+    if(allDisplays || screens.size()<2 || it==screens.end()) return;
+    if(++it==screens.end()) it=screens.begin();
+    primary.rememberPosition();
+    primary.switchScreen(*it);
+}
+void removeExtraClocks() {
+    while(clocks.size()>1){
+        DestroyWindow(clocks.back().hwnd);
+        clocks.pop_back();
+    }
+}
+void syncDisplays() {
+    auto screens=monitors();
+    if(screens.empty()) return;
+    removeExtraClocks();
+    primary.switchScreen(MonitorFromWindow(clockWindow,MONITOR_DEFAULTTONEAREST));
+    if(!allDisplays) return;
+    for(auto screen:screens){
+        MONITORINFO info{sizeof(info)};
+        if(screen==primary.activeScreen || !GetMonitorInfoW(screen,&info)) continue;
+        Clock& c=clocks.emplace_back();
+        if(!c.create({info.rcWork.left,info.rcWork.top})){clocks.pop_back();continue;}
+        c.percent=primary.percent; c.level=primary.level;
+        c.switchScreen(screen);
+        if(!manualHide) ShowWindow(c.hwnd,SW_SHOWNOACTIVATE);
+    }
 }
 bool finished(HANDLE& job) {
     if(!job || WaitForSingleObject(job,0)!=WAIT_OBJECT_0) return false;
@@ -1045,7 +1151,7 @@ HMENU submenu(HMENU parent,const wchar_t* label) {
 void menu() {
     HMENU root=CreatePopupMenu();
     AppendMenuW(root,0,1,moving ? tr(L"锁定位置",L"Lock position") : tr(L"移动时钟",L"Move clock"));
-    if (GetSystemMetrics(SM_CMONITORS)>1) AppendMenuW(root,0,9,tr(L"移到下一块显示器",L"Move to next display"));
+    if (!allDisplays && GetSystemMetrics(SM_CMONITORS)>1) AppendMenuW(root,0,9,tr(L"移到下一块显示器",L"Move to next display"));
     HMENU timer=submenu(root,tr(L"倒计时",L"Countdown"));
     HMENU look=submenu(root,tr(L"外观",L"Appearance"));
     HMENU city=submenu(root,tr(L"天气",L"Weather"));
@@ -1061,8 +1167,8 @@ void menu() {
         swprintf_s(label,tr(L"%s %d 分钟",L"%s %d min"),timerName(i),minutes[i]);
         AppendMenuW(timer,0,30+i,label);
     }
-    for (int i=0;i<3;++i) if (percent==sizes[i]) CheckMenuRadioItem(size,10,12,10+i,MF_BYCOMMAND);
-    CheckMenuRadioItem(alpha,20,22,20+level,MF_BYCOMMAND);
+    for (int i=0;i<3;++i) if (primary.percent==sizes[i]) CheckMenuRadioItem(size,10,12,10+i,MF_BYCOMMAND);
+    CheckMenuRadioItem(alpha,20,22,20+primary.level,MF_BYCOMMAND);
     AppendMenuW(timer,deadline || flash ? MF_STRING : MF_GRAYED,33,tr(L"停止倒计时",L"Stop countdown"));
     auto option=[](HMENU group,UINT id,const wchar_t* label,bool checked) {
         AppendMenuW(group,checked ? MF_CHECKED : MF_STRING,id,label);
@@ -1071,6 +1177,7 @@ void menu() {
     option(look,2,tr(L"显示秒数",L"Show seconds"),seconds);
     option(city,7,tr(L"显示天气",L"Show weather"),weatherOn);
     AppendMenuW(city,MF_SEPARATOR,0,nullptr);
+    option(settings,55,tr(L"在所有显示器上显示",L"Show on all displays"),allDisplays);
     option(settings,3,tr(L"悬停避让",L"Fade on hover"),avoid);
     HMENU hide=submenu(settings,tr(L"自动隐藏",L"Auto-hide"));
     AppendMenuW(hide,0,60,tr(L"关闭",L"Off"));
@@ -1115,10 +1222,13 @@ void command(UINT id) {
     switch (id) {
     case 1: moveMode(!moving); break;
     case 9: nextMonitor(); break;
+    case 55:
+        allDisplays=!allDisplays; save(L"AllDisplays",allDisplays);
+        syncDisplays(); break;
     case 2:
         seconds=!seconds;
         save(L"Seconds",seconds);
-        place(position());
+        for(auto& c:clocks) c.place(c.position());
         break;
     case 3:
         avoid=!avoid;
@@ -1129,25 +1239,25 @@ void command(UINT id) {
         autostart(true);
         break;
     case 5:
-        place(home());
-        rememberPosition();
+        for(auto& c:clocks){c.place(c.home());c.rememberPosition();}
         break;
     case 6:
         SendMessageW(clockWindow,WM_CLOSE,0,0);
         break;
     case 10: case 11: case 12:
-        setScale(sizes[id-10]); break;
+        for(auto& c:clocks) c.setScale(sizes[id-10]);
+        break;
     case 7:
         weatherOn=!weatherOn; save(L"Weather",weatherOn); weatherCode=-1;
         if (weatherOn) requestWeather();
         tick(true); break;
     case 60: case 61: case 62:
         hideMode=HideMode(id-60); save(L"Fullscreen",hideMode); tick(true); break;
-    case 20: case 21: case 22: level=id-20; rememberPosition(); tick(); break;
+    case 20: case 21: case 22: for(auto& c:clocks){c.level=id-20;c.rememberPosition();} tick(); break;
     case 30: case 31: case 32:
         mode=id-30; deadline=GetTickCount64()+minutes[mode]*60000ULL; flash=0; tick(true); break;
     case 33: deadline=flash=0; tick(true); break;
-    case 35: hourly=!hourly; save(L"Hourly",hourly); if (!hourly) chime=0; break;
+    case 35: hourly=!hourly; save(L"Hourly",hourly); if (!hourly) for(auto& c:clocks) c.chime=0; break;
     case 40: case 41: case 42:
         lang=int(id)-40; save(L"Lang",lang);
         updateTip(); Shell_NotifyIconW(NIM_MODIFY,&tray);
@@ -1168,14 +1278,14 @@ void command(UINT id) {
         MessageBoxW(clockWindow,tr(
             L"单击托盘图标隐藏或显示时钟。右键打开菜单，在「外观」调整尺寸、透明度、秒数和天气。\n\n"
             L"双击托盘图标解锁或锁定。解锁后滚轮缩放（65%–165%），拖动松手即锁定。\n\n"
-            L"多屏使用时，每块屏幕分别记住位置、缩放和透明度。\n\n"
+            L"「设置 → 在所有显示器上显示」可同时显示时钟。解锁后可分别拖动和滚轮缩放，托盘尺寸和透明度作用于所有时钟。\n\n"
             L"「设置 → 自动隐藏」仅作用于同屏前台窗口，可选仅全屏、最大化或全屏，或关闭。\n\n"
             L"整点提醒静音轻闪两次。倒计时结束时轻闪三次。\n\n"
             L"「天气」可按 IP 自动定位或手动搜索。小雨、中雨、大雨分别显示一、二、三道雨线。\n\n"
             L"设置中可关闭每天检查更新。只有确认后才会下载并重启。",
             L"Click the tray icon to hide or show the clock. Right-click for settings and appearance.\n\n"
             L"Double-click to unlock or lock. Scroll to resize (65%–165%). Drag and release to lock.\n\n"
-            L"Each display remembers its own position, size and opacity.\n\n"
+            L"Settings → Show on all displays adds a clock to each screen. Unlock to drag or scroll each one separately. Tray size and opacity apply to all clocks.\n\n"
             L"Settings → Auto-hide applies to the foreground window on the same display. Choose full screen only, maximized or full screen, or off.\n\n"
             L"The clock pulses twice on the hour and three times when a countdown ends. Both are silent.\n\n"
             L"Choose IP lookup or manual search in Weather. One, two or three strokes show light, moderate or heavy rain.\n\n"
@@ -1197,11 +1307,19 @@ void addTrayIcon() {
 }
 
 LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
+    if(msg==WM_NCCREATE){
+        auto cs=reinterpret_cast<CREATESTRUCTW*>(lp);
+        SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+    }
+    auto c=reinterpret_cast<Clock*>(GetWindowLongPtrW(w,GWLP_USERDATA));
+    return c ? c->dispatch(w,msg,wp,lp) : DefWindowProcW(w,msg,wp,lp);
+}
+LRESULT Clock::dispatch(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
     if(quitting || swapping){
         if(msg==WM_TIMER && wp==poll) finishJobs();
         if(msg==WM_TIMER || msg==WM_CLOSE || msg==trayMsg || msg==WM_COMMAND) return 0;
     }
-    if (!quitting && trayRestart && msg==trayRestart) { addTrayIcon(); return 0; }
+    if (w==clockWindow && !quitting && trayRestart && msg==trayRestart) { addTrayIcon(); return 0; }
     switch (msg) {
     case WM_COMMAND: command(LOWORD(wp)); return 0;
     case trayMsg:
@@ -1231,13 +1349,14 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
             KillTimer(w,clickTimer);
             manualHide=!manualHide;
             if (moving) moveMode(false);
-            ShowWindow(w,manualHide ? SW_HIDE : SW_SHOWNOACTIVATE);
-            tick(true);
+            for(auto& c:clocks) ShowWindow(c.hwnd,manualHide ? SW_HIDE : SW_SHOWNOACTIVATE);
+            ::tick(true);
             return 0;
         }
         if (wp==weatherTimer) { requestWeather(); return 0; }
         if (wp==updateTimer) { SetTimer(w,updateTimer,3600000,nullptr); startUpdate(false); return 0; }
-        if (wp==poll) {tick();finishJobs();}
+        if (wp==poll) {::tick();finishJobs();}
+        else if(wp==displayTimer && !GetCapture()){KillTimer(w,displayTimer);syncDisplays();}
         else if (wp==animate && placed) {
             if (scaling) stepScale(GetTickCount64()); else present(GetTickCount64());
         }
@@ -1250,7 +1369,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
         return 0;
     }
     case WM_DISPLAYCHANGE:
-        if (placed) switchScreen(MonitorFromWindow(w,MONITOR_DEFAULTTONEAREST));
+        if (w==clockWindow) SetTimer(w,displayTimer,250,nullptr);
         return 0;
     case WM_NCHITTEST: return moving ? HTCAPTION : HTTRANSPARENT;
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
@@ -1270,8 +1389,11 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
         if(installing || confirming || searchDialog) return 0;
         quitting=true;
         Shell_NotifyIconW(NIM_DELETE,&tray);
-        ShowWindow(w,SW_HIDE);finishJobs();return 0;
+        for(auto& c:clocks) ShowWindow(c.hwnd,SW_HIDE);
+        finishJobs();return 0;
     case WM_DESTROY:
+        if(w!=clockWindow) return 0;
+        removeExtraClocks();
         if(!quitting) Shell_NotifyIconW(NIM_DELETE,&tray);
         PostQuitMessage(0); return 0;
     }
@@ -1292,8 +1414,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int) {
     wchar_t city[128]{};DWORD bytes=sizeof(city);
     if(RegGetValueW(HKEY_CURRENT_USER,prefs,L"City",RRF_RT_REG_SZ,nullptr,city,&bytes)==ERROR_SUCCESS) location.name=city;
     autoUpdate=setting(L"AutoUpdate",1)!=0;
-    percent=int(clamp(setting(L"Scale",sizes[std::min(2UL,setting(L"Size",1))]),65UL,165UL)); scale=percent/100.f;
-    level=int(std::min(2UL,setting(L"Opacity",0)));
+    allDisplays=setting(L"AllDisplays",0)!=0;
+    primary.percent=int(clamp(setting(L"Scale",sizes[std::min(2UL,setting(L"Size",1))]),65UL,165UL)); primary.scale=primary.percent/100.f;
+    primary.level=int(std::min(2UL,setting(L"Opacity",0)));
     hourly=setting(L"Hourly",1)!=0;
     weatherOn=setting(L"Weather",1)!=0;
     DWORD hide=setting(L"Fullscreen",FullscreenOnly);
@@ -1303,18 +1426,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int) {
     wc.lpfnWndProc=proc; wc.hInstance=instance; wc.lpszClassName=L"LightDeskClock.Local";
     wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1)); wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
     if (!RegisterClassW(&wc)) return 1;
-    dpi=GetDpiForSystem();
-    POINT pos=home(); pos.x=LONG(setting(L"X",pos.x)); pos.y=LONG(setting(L"Y",pos.y));
-    clockWindow=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_LAYERED|WS_EX_TRANSPARENT|
-        WS_EX_NOACTIVATE,wc.lpszClassName,L"DeskClock",WS_POPUP,pos.x,pos.y,inset(184),inset(106),nullptr,nullptr,instance,nullptr);
-    if (!clockWindow) return 1;
-    dpi=GetDpiForWindow(clockWindow);
-    activeScreen=MonitorFromWindow(clockWindow,MONITOR_DEFAULTTONEAREST);
-    screenProfile(activeScreen,pos,false);
-    scale=percent/100.f;
-    place(pos);
-    if (!placed || stamp<0) return 1;
-    rememberPosition();
+    primary.dpi=GetDpiForSystem();
+    POINT pos=primary.home(); pos.x=LONG(setting(L"X",pos.x)); pos.y=LONG(setting(L"Y",pos.y));
+    if(!primary.create(pos)) return 1;
+    clockWindow=primary.hwnd;
+    primary.screenProfile(primary.activeScreen,pos,false);
+    primary.scale=primary.percent/100.f;
+    primary.place(pos);
+    if (!primary.placed || primary.stamp<0) return 1;
+    primary.rememberPosition();
+    if(allDisplays) syncDisplays();
     tray.hWnd=clockWindow; tray.uID=1; tray.uCallbackMessage=trayMsg;
     tray.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;
     tray.hIcon=(HICON)LoadImageW(instance,MAKEINTRESOURCEW(1),IMAGE_ICON,

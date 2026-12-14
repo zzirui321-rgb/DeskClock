@@ -1,19 +1,19 @@
 <p align="center"><img src="assets/icon.png" width="72" alt=""></p>
 <h1 align="center">DeskClock</h1>
 <p align="center">抬眼看时间，鼠标照常点到下面的窗口。</p>
-<p align="center"><b>v1.1.3</b>　·　Windows x64　·　318.5 KiB　·　MIT　·　<a href="README.md">English</a></p>
+<p align="center"><b>v1.1.4</b>　·　Windows x64　·　324.5 KiB　·　MIT　·　<a href="README.md">English</a></p>
 
-<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.1.3/DeskClock-v1.1.3-win-x64.zip"><b>下载 Windows x64 便携版</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.1.3">版本说明</a></p>
+<p align="center"><a href="https://github.com/zzirui321-rgb/DeskClock/releases/download/v1.1.4/DeskClock-v1.1.4-win-x64.zip"><b>下载 Windows x64 便携版</b></a>　·　<a href="https://github.com/zzirui321-rgb/DeskClock/releases/tag/v1.1.4">版本说明</a></p>
 
 [![DeskClock 在浅色和深色背景间切换，展示专注倒计时与中文日期](assets/demo.gif)](https://zzirui321-rgb.github.io/DeskClock/?lang=zh#film)
 
 <p align="center"><a href="https://zzirui321-rgb.github.io/DeskClock/?lang=zh#film"><b>▶ 观看宣传片</b></a>　·　36 秒　·　v1.0 纯音乐版　·　<a href="https://zzirui321-rgb.github.io/DeskClock/?lang=zh">访问官网</a></p>
 
-## v1.1.3 更新
+## v1.1.4 更新
 
-- **查看版本**　右键托盘图标，「检查更新」右侧就是当前版本，无需联网查询。
-- **发现新版**　菜单会同时显示当前版本和目标版本。点击可查看更新说明和下载大小，确认后才会安装。
-- **从 v1.1.2 升级**　旧版入口仍在「设置 → 检查更新」。升级后，手动检查移到一级菜单，「每天检查更新」开关仍在「设置」里。
+- **每块屏幕都有时钟。** 右键托盘图标，勾选「设置 → 在所有显示器上显示」。默认仍只显示一个时钟。所有屏幕共用一个托盘图标、天气和倒计时。
+- **自动保留上一版。** 从 v1.1.4 开始，更新器会登记自己创建的备份。下次升级成功后，仅清理文件标识和内容都匹配的上一份备份。未登记、已修改或被占用的文件会保留。
+- **从 v1.1.3 升级。** 右键托盘图标，选择「检查更新」并确认安装。v1.1.2 的入口在「设置」中。
 
 ## 常用设置
 
@@ -25,7 +25,7 @@
 
 ## 第一分钟
 
-解压 **DeskClock-v1.1.3-win-x64.zip**，双击 **DeskClock.exe**。时钟默认置顶并锁定，即使它覆盖了网页标签或一段文字，你也可以直接点击或选中下面的内容。操作入口在任务栏右侧的时钟图标里，找不到时先展开隐藏图标。
+解压 **DeskClock-v1.1.4-win-x64.zip**，双击 **DeskClock.exe**。时钟默认置顶并锁定，即使它覆盖了网页标签或一段文字，你也可以直接点击或选中下面的内容。操作入口在任务栏右侧的时钟图标里，找不到时先展开隐藏图标。
 
 **天气默认开启**，首次启动会根据公网 IP 估算位置。想从第一次运行就离线使用，可以[提前关闭天气与更新检查](PRIVACY.md#中文)。
 
@@ -40,7 +40,7 @@
 ## 让它适合你的桌面
 
 - **亮色文档，深色编辑器。** 数字会随底色调整明暗和色调，鼠标移上去时自动淡出。打开秒数后，较小的秒数与主时间底部对齐。
-- **两块屏幕，各有习惯。** 把时钟移到另一块屏，单独调整位置、大小和透明度，切回来时自动恢复。副屏视频全屏时，主屏时钟依然可见。
+- **每块屏幕，独立布局。** 双击托盘图标解锁，在任一时钟上拖动或滚轮缩放。松手后所有时钟重新锁定。托盘中的尺寸和透明度预设适用于所有时钟。副屏视频全屏时，主屏时钟依然可见。
 - **专注或休息。** 选择 25、10 或 5 分钟，日期行会变成倒计时。结束时轻闪三次，整点提醒轻闪两次。整点提醒可在设置里关闭。
 - **即时切换语言。** 右键 → 设置 → 语言，可选跟随系统、简体中文或 English。
 
